@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -22,23 +24,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamatico.polymarketviewer.R
 import com.streamatico.polymarketviewer.data.model.gamma_api.OptimizedEventDto
 import com.streamatico.polymarketviewer.ui.event_list.components.EventListItem
@@ -55,15 +52,13 @@ fun SearchScreen(
     onNavigateBack: () -> Unit,
     onNavigateToEventDetail: (eventSlug: String) -> Unit,
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val watchlistIds by viewModel.watchlistIds.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val watchlistIds by viewModel.watchlistIds.collectAsStateWithLifecycle()
 
     SearchScreenContent(
         uiState = uiState,
-        searchQuery = searchQuery,
+        searchFieldState = viewModel.searchFieldState,
         watchlistIds = watchlistIds,
-        onSearchQueryChange = viewModel::onSearchQueryChange,
         onClearSearch = viewModel::clearSearch,
         onNavigateBack = onNavigateBack,
         onNavigateToEventDetail = onNavigateToEventDetail,
@@ -72,13 +67,11 @@ fun SearchScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchScreenContent(
     uiState: SearchUiState,
-    searchQuery: String,
+    searchFieldState: TextFieldState,
     watchlistIds: Set<String>,
-    onSearchQueryChange: (String) -> Unit,
     onClearSearch: () -> Unit,
     onNavigateBack: () -> Unit,
     onNavigateToEventDetail: (eventSlug: String) -> Unit,
@@ -86,14 +79,6 @@ private fun SearchScreenContent(
     onRetry: () -> Unit
 ) {
     val focusRequester = remember { FocusRequester() }
-    var textFieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(searchQuery, selection = TextRange(searchQuery.length)))
-    }
-
-    val clearSearchAndTextField = {
-        textFieldValue = TextFieldValue("")
-        onClearSearch()
-    }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -112,21 +97,15 @@ private fun SearchScreenContent(
                 },
                 title = {
                     SearchTextField(
-                        value = textFieldValue,
-                        onValueChange = { newValue ->
-                            textFieldValue = newValue
-                            if (newValue.text != searchQuery) {
-                                onSearchQueryChange(newValue.text)
-                            }
-                        },
+                        state = searchFieldState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(focusRequester)
                     )
                 },
                 actions = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = clearSearchAndTextField) {
+                    if (searchFieldState.text.isNotEmpty()) {
+                        IconButton(onClick = onClearSearch) {
                             Icon(
                                 imageVector = Icons.Filled.Clear,
                                 contentDescription = stringResource(R.string.search_clear)
@@ -175,22 +154,20 @@ private fun SearchScreenContent(
 
 @Composable
 private fun SearchTextField(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
+    state: TextFieldState,
     modifier: Modifier = Modifier
 ) {
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
+        state = state,
         modifier = modifier,
         textStyle = TextStyle(
             color = MaterialTheme.colorScheme.onSurface,
             fontSize = MaterialTheme.typography.bodyLarge.fontSize
         ),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        singleLine = true,
-        decorationBox = { innerTextField ->
-            if (value.text.isEmpty()) {
+        lineLimits = TextFieldLineLimits.SingleLine,
+        decorator = { innerTextField ->
+            if (state.text.isEmpty()) {
                 Text(
                     text = stringResource(R.string.search_hint),
                     style = MaterialTheme.typography.bodyLarge,
@@ -271,7 +248,6 @@ private fun SearchResultsList(
 
 // === Previews ===
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Preview(showBackground = true, name = "Success")
 @Composable
 private fun SearchScreenPreview_Success() {
@@ -280,9 +256,8 @@ private fun SearchScreenPreview_Success() {
             uiState = SearchUiState.Success(
                 PreviewMocks.sampleOptimizedEvents
             ),
-            searchQuery = "xyz123",
+            searchFieldState = rememberTextFieldState("xyz123"),
             watchlistIds = emptySet(),
-            onSearchQueryChange = {},
             onClearSearch = {},
             onNavigateBack = {},
             onNavigateToEventDetail = {},
@@ -293,16 +268,14 @@ private fun SearchScreenPreview_Success() {
 }
 
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Preview(showBackground = true, name = "Empty State")
 @Composable
 private fun SearchScreenPreview_Empty() {
     PolymarketAppTheme {
         SearchScreenContent(
             uiState = SearchUiState.Empty,
-            searchQuery = "",
+            searchFieldState = rememberTextFieldState(),
             watchlistIds = emptySet(),
-            onSearchQueryChange = {},
             onClearSearch = {},
             onNavigateBack = {},
             onNavigateToEventDetail = {},
@@ -312,16 +285,14 @@ private fun SearchScreenPreview_Empty() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Preview(showBackground = true, name = "Loading State")
 @Composable
 private fun SearchScreenPreview_Loading() {
     PolymarketAppTheme {
         SearchScreenContent(
             uiState = SearchUiState.Loading,
-            searchQuery = "trump",
+            searchFieldState = rememberTextFieldState("trump"),
             watchlistIds = emptySet(),
-            onSearchQueryChange = {},
             onClearSearch = {},
             onNavigateBack = {},
             onNavigateToEventDetail = {},
@@ -331,16 +302,14 @@ private fun SearchScreenPreview_Loading() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Preview(showBackground = true, name = "No Results")
 @Composable
 private fun SearchScreenPreview_NoResults() {
     PolymarketAppTheme {
         SearchScreenContent(
             uiState = SearchUiState.Success(emptyList()),
-            searchQuery = "xyz123",
+            searchFieldState = rememberTextFieldState("xyz123"),
             watchlistIds = emptySet(),
-            onSearchQueryChange = {},
             onClearSearch = {},
             onNavigateBack = {},
             onNavigateToEventDetail = {},
@@ -350,7 +319,6 @@ private fun SearchScreenPreview_NoResults() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Preview(showBackground = true, name = "Error State")
 @Composable
 private fun SearchScreenPreview_Error() {
@@ -362,9 +330,8 @@ private fun SearchScreenPreview_Error() {
                     details = "Network error occurred"
                 )
             ),
-            searchQuery = "trump",
+            searchFieldState = rememberTextFieldState("trump"),
             watchlistIds = emptySet(),
-            onSearchQueryChange = {},
             onClearSearch = {},
             onNavigateBack = {},
             onNavigateToEventDetail = {},

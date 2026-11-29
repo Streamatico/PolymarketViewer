@@ -29,6 +29,8 @@ Run commands from the repository root. Choose checks that cover the change:
 | Instrumented tests | `./gradlew :app:connectedDebugAndroidTest` with a device or emulator connected |
 | Documentation or changelog text only | `git diff --check` and inspect the changed text, links, and relevant metadata limits |
 
+- For Kotlin changes, run `android studio check` from the repository root. When this project is `READY`, run `android studio analyze-file --project="$PWD" path/to/File.kt` for each Kotlin file you added or edited, alongside the Gradle checks above.
+- Review errors, warnings, and informational hints. Fix actionable findings in the code you touched and rerun the inspection on each corrected file. If IDE analysis is unavailable, continue with the applicable Gradle checks and mention the gap in the handoff.
 - CI is defined in `.github/workflows/android-ci-fdroid.yml`: debug unit tests, release lint, then an unsigned release APK build.
 - Local tests in `app/src/test/` use JUnit Jupiter (`org.junit.jupiter.api.*`) on JUnit Platform. Instrumented tests in `app/src/androidTest/` use AndroidJUnit4 / JUnit 4 and Compose test rules.
 - Report checks actually run and any remaining validation gaps; an earlier successful run is not validation of the current change.

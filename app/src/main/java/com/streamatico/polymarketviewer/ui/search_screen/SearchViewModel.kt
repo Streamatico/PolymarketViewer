@@ -1,8 +1,14 @@
 package com.streamatico.polymarketviewer.ui.search_screen
 
 import android.util.Log
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
+import androidx.lifecycle.viewmodel.compose.saveable
 import com.streamatico.polymarketviewer.data.model.gamma_api.OptimizedEventDto
 import com.streamatico.polymarketviewer.data.preferences.WatchlistInteractor
 import com.streamatico.polymarketviewer.domain.repository.PolymarketRepository
@@ -20,11 +26,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 
 class SearchViewModel(
     private val polymarketRepository: PolymarketRepository,
-    private val watchlistInteractor: WatchlistInteractor
+    private val watchlistInteractor: WatchlistInteractor,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     val watchlistIds: StateFlow<Set<String>> = watchlistInteractor.watchlistIds
@@ -33,8 +41,10 @@ class SearchViewModel(
     private val _uiState = MutableStateFlow<SearchUiState>(SearchUiState.Empty)
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
-    private val _searchQuery = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+    @OptIn(SavedStateHandleSaveableApi::class)
+    val searchFieldState = savedStateHandle.saveable(key = "searchField", saver = TextFieldState.Saver) {
+        TextFieldState()
+    }
 
     init {
         observeSearchQuery()
@@ -43,8 +53,8 @@ class SearchViewModel(
     @OptIn(FlowPreview::class)
     private fun observeSearchQuery() {
         viewModelScope.launch {
-            _searchQuery
-                .debounce(SEARCH_DEBOUNCE_MS)
+            snapshotFlow { searchFieldState.text.toString() }
+                .debounce(SEARCH_DEBOUNCE_MS.milliseconds)
                 .map { it.trim() }
                 .distinctUntilChanged()
                 .collectLatest { query ->
@@ -65,12 +75,8 @@ class SearchViewModel(
         }
     }
 
-    fun onSearchQueryChange(query: String) {
-        _searchQuery.value = query
-    }
-
     fun clearSearch() {
-        _searchQuery.value = ""
+        searchFieldState.clearText()
         _uiState.value = SearchUiState.Empty
     }
 
@@ -86,14 +92,10 @@ class SearchViewModel(
                 eventsStatus = "active"
             )
 
-            result.onSuccess { searchResult ->
-                val events = searchResult.events ?: emptyList()
-
-                _uiState.value = SearchUiState.Success(
-                    events = searchResult.events ?: emptyList(),
-                )
-
-                Log.d("SearchViewModel", "Found ${events.size} events")
+            result.onSuccess { (events) ->
+                val foundEvents = events.orEmpty()
+                _uiState.value = SearchUiState.Success(foundEvents)
+                Log.d("SearchViewModel", "Found ${foundEvents.size} events")
             }
 
             result.onFailure { throwable ->
@@ -117,8 +119,8 @@ class SearchViewModel(
     }
 
     fun retrySearch() {
-        val currentQuery = _searchQuery.value.trim()
-        if (currentQuery.isNotEmpty() && currentQuery.length >= MIN_QUERY_LENGTH) {
+        val currentQuery = searchFieldState.text.toString().trim()
+        if (currentQuery.length >= MIN_QUERY_LENGTH) {
             _uiState.value = SearchUiState.Loading
             viewModelScope.launch {
                 performSearch(currentQuery)
