@@ -1,0 +1,5 @@
+- See each team's chance of winning, plus the chance of a draw where applicable, in event cards, charts, and widgets
+- Game times follow your device's time zone and 12/24-hour setting
+- Expand long market rules and keep them open when you rotate your device
+- Profiles show total position value, markets traded, and realized profit or loss on closed positions
+- Fixed saved watchlist events missing on the first load after restarting the app
