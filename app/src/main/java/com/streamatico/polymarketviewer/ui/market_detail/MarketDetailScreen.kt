@@ -31,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,8 @@ import com.streamatico.polymarketviewer.ui.shared.components.LoadingBox
 import com.streamatico.polymarketviewer.ui.shared.components.MyScaffold
 import com.streamatico.polymarketviewer.ui.tooling.PreviewMocks
 import java.time.OffsetDateTime
+
+private const val COLLAPSED_DESCRIPTION_LINES = 5
 
 // Market details screen
 @Composable
@@ -148,11 +151,11 @@ private fun MarketDetailContent(
 
 // Main content on successful load
 @Composable
-private fun MarketDetailsContent(
+internal fun MarketDetailsContent(
     market: MarketDto,
     modifier: Modifier = Modifier,
 ) {
-    var isDescriptionExpanded by remember { mutableStateOf(false) }
+    var isDescriptionExpanded by rememberSaveable(market.id, market.description) { mutableStateOf(false) }
 
     val outcomes = market.outcomes
     val prices = market.outcomePrices
@@ -192,16 +195,20 @@ private fun MarketDetailsContent(
 
         // --- Market description (expandable) --- //
         item {
-            market.description?.takeIf { it.isNotBlank() }?.let {
+            market.description?.takeIf { it.isNotBlank() }?.let { description ->
+                var canToggleDescription by remember(description) { mutableStateOf(false) }
                 Column {
                     Text(
-                        text = it,
+                        text = description,
                         style = MaterialTheme.typography.bodyMedium,
-                        maxLines = if (isDescriptionExpanded) Int.MAX_VALUE else 5,
+                        maxLines = if (isDescriptionExpanded) Int.MAX_VALUE else COLLAPSED_DESCRIPTION_LINES,
                         overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { layout ->
+                            canToggleDescription = layout.hasVisualOverflow || layout.lineCount > COLLAPSED_DESCRIPTION_LINES
+                        },
                         modifier = Modifier.animateContentSize()
                     )
-                    if (it.lines().size > 5) {
+                    if (canToggleDescription) {
                         val showMoreText = stringResource(
                             if (isDescriptionExpanded) R.string.action_show_less else R.string.action_show_more
                         )
