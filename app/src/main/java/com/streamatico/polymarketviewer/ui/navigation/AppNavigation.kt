@@ -45,6 +45,9 @@ fun AppNavigation(
     }
     val backStack = rememberNavBackStack(*initialBackStack.toTypedArray())
 
+    val navigateBack: () -> Unit = { backStack.removeLastOrNull() }
+    val openEvent: (String) -> Unit = { slug -> backStack.add(NavKeys.EventDetail(slug)) }
+
     LaunchedEffect(backStack) {
         snapshotFlow { backStack.lastOrNull() }
             .map { (it as? NavKeys.EventDetail)?.eventSlug }
@@ -54,7 +57,7 @@ fun AppNavigation(
 
     NavDisplay(
         backStack = backStack,
-        onBack = { backStack.removeLastOrNull() },
+        onBack = navigateBack,
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
             rememberViewModelStoreNavEntryDecorator()
@@ -67,64 +70,54 @@ fun AppNavigation(
                 val vm = koinViewModel<EventListViewModel>()
                 EventListScreen(
                     viewModel = vm,
-                    onNavigateToEventDetail = { eventSlug ->
-                        backStack.add(NavKeys.EventDetail(eventSlug))
-                    },
+                    onNavigateToEventDetail = openEvent,
                     onNavigateToSettings = { backStack.add(NavKeys.Settings) },
                     onNavigateToAbout = { backStack.add(NavKeys.About) },
-                    onNavigateToSearch = { backStack.add(NavKeys.Search) }
-                )
+                ) { backStack.add(NavKeys.Search) }
             }
             entry<NavKeys.Search> {
                 val vm = koinViewModel<SearchViewModel>()
                 SearchScreen(
                     viewModel = vm,
-                    onNavigateBack = { backStack.removeLastOrNull() },
-                    onNavigateToEventDetail = { eventSlug ->
-                        backStack.add(NavKeys.EventDetail(eventSlug))
-                    }
+                    onNavigateBack = navigateBack,
+                    onNavigateToEventDetail = openEvent
                 )
             }
             entry<NavKeys.EventDetail> { key ->
                 val vm = koinViewModel<EventDetailViewModel> { parametersOf(key) }
                 EventDetailScreen(
                     viewModel = vm,
-                    onNavigateBack = { backStack.removeLastOrNull() },
+                    onNavigateBack = navigateBack,
                     onNavigateToMarketDetail = { marketId ->
                         backStack.add(NavKeys.MarketDetail(marketId))
                     },
-                    onNavigateToUserProfile = { userAddress ->
-                        backStack.add(NavKeys.UserProfile(userAddress))
-                    }
-                )
+                ) { userAddress -> backStack.add(NavKeys.UserProfile(userAddress)) }
             }
             entry<NavKeys.MarketDetail> { key ->
                 val vm = koinViewModel<MarketDetailViewModel> { parametersOf(key) }
                 MarketDetailScreen(
                     viewModel = vm,
-                    onNavigateBack = { backStack.removeLastOrNull() }
+                    onNavigateBack = navigateBack
                 )
             }
             entry<NavKeys.UserProfile> { key ->
                 val vm = koinViewModel<UserProfileViewModel> { parametersOf(key) }
                 UserProfileScreen(
                     viewModel = vm,
-                    onNavigateBack = { backStack.removeLastOrNull() },
-                    onEventClick = { eventSlug ->
-                        backStack.add(NavKeys.EventDetail(eventSlug))
-                    }
+                    onNavigateBack = navigateBack,
+                    onEventClick = openEvent
                 )
             }
             entry<NavKeys.Settings> {
                 val vm = koinViewModel<SettingsViewModel>()
                 SettingsScreen(
                     viewModel = vm,
-                    onNavigateBack = { backStack.removeLastOrNull() }
+                    onNavigateBack = navigateBack
                 )
             }
             entry<NavKeys.About> {
                 AboutScreen(
-                    onNavigateBack = { backStack.removeLastOrNull() }
+                    onNavigateBack = navigateBack
                 )
             }
         }
@@ -133,4 +126,4 @@ fun AppNavigation(
 
 private fun horizontalSlideTransition(forward: Boolean) =
     slideInHorizontally { if (forward) it else -it } togetherWith
-        slideOutHorizontally { if (forward) -it else it } + fadeOut()
+        (slideOutHorizontally { if (forward) -it else it } + fadeOut())

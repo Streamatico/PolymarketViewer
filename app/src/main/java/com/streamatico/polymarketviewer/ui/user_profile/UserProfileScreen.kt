@@ -60,6 +60,7 @@ import com.streamatico.polymarketviewer.ui.shared.PaginatedDataLoader
 import com.streamatico.polymarketviewer.ui.shared.PaginatedList
 import com.streamatico.polymarketviewer.ui.shared.UiError
 import com.streamatico.polymarketviewer.ui.shared.UiFormatter
+import com.streamatico.polymarketviewer.ui.shared.localDateText
 import com.streamatico.polymarketviewer.ui.shared.components.ErrorBox
 import com.streamatico.polymarketviewer.ui.shared.components.MyScaffold
 import com.streamatico.polymarketviewer.ui.shared.components.ProfileIcon
@@ -120,8 +121,8 @@ private fun UserProfileScaffold(
                     )
                 },
                 actions = {
-                    if (userProfile != null) {
-                        UserProfileMoreActions(profileWallet = userProfile.proxyWallet)
+                    userProfile?.proxyWallet?.let { wallet ->
+                        UserProfileMoreActions(profileWallet = wallet)
                     }
                 },
                 navigationIcon = {
@@ -218,7 +219,7 @@ private fun UserProfileContent(
 
                 1 -> ActivityTab(
                     activityList = activities,
-                    onEventClick = { eventSlug -> onEventClick(eventSlug) }
+                    onEventClick = onEventClick
                 )
             }
         }
@@ -271,11 +272,11 @@ private fun UserProfileHeader(
                     )
                 }
 
-                if(userProfile.createdAt != null) {
+                userProfile.createdAt?.let { joinedAt ->
                     Text(
                         text = stringResource(
                             R.string.user_profile_joined_format,
-                            UiFormatter.formatDateOnly(userProfile.createdAt)
+                            localDateText(joinedAt)
                         ),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -353,20 +354,14 @@ private fun PositionsTab(
                 paginatedList = activePositions,
                 errorMessage = stringResource(R.string.profile_active_positions_error),
             ) { position ->
-                PositionItem(
-                    position = position,
-                    onClick = { onEventClick(position.eventSlug) }
-                )
+                PositionItem(position = position) { onEventClick(position.eventSlug) }
             }
         } else {
             PaginatedListContent(
                 paginatedList = closedPositions,
                 errorMessage = stringResource(R.string.profile_closed_positions_error),
             ) { position ->
-                ClosedPositionItem(
-                    position = position,
-                    onClick = { onEventClick(position.eventSlug) }
-                )
+                ClosedPositionItem(position = position) { onEventClick(position.eventSlug) }
             }
         }
     }

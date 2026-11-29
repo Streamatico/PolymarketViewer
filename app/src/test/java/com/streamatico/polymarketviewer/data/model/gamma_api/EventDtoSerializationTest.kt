@@ -4,19 +4,52 @@ import com.streamatico.polymarketviewer.data.network.polymarketJson
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import java.time.OffsetDateTime
 
 class EventDtoSerializationTest {
     private val json = polymarketJson
 
     @Test
-    fun `event reads the documented resolutionSource field`() {
+    fun `UFC 323 uses the shared market schedule and ignores the event startTime`() {
         val event = json.decodeFromString<EventDto>(
+            """{"id":"1","title":"Dvalishvili vs. Yan","slug":"ufc-mer-pet-2025-12-06","active":true,"closed":true,
+                "gameId":10153,"startTime":"2025-12-06T18:00:00Z",
+                "markets":[{"id":"740740","question":"Winner","slug":"winner","active":true,"closed":true,
+                "archived":false,"gameStartTime":"2025-12-07 03:00:00+00"}]}""",
+        )
+        val market = event.rawMarkets.single()
+        assertEquals(OffsetDateTime.parse("2025-12-07T03:00Z"), event.gameStartTime)
+        assertEquals(market.gameStartTime, event.gameStartTime)
+        val undatedMarket = market.copy(gameStartTime = null)
+        assertNull(event.copy(rawMarkets = listOf(undatedMarket)).gameStartTime)
+        assertEquals(market.gameStartTime, event.copy(rawMarkets = listOf(market, undatedMarket)).gameStartTime)
+        assertNull(event.copy(gameId = null, rawMarkets = listOf(undatedMarket)).gameStartTime)
+        assertNull(event.copy(gameId = null, rawMarkets = listOf(market, undatedMarket)).gameStartTime)
+        val otherGame = market.copy(gameStartTime = market.gameStartTime?.plusDays(1))
+        assertNull(event.copy(rawMarkets = listOf(market, otherGame)).gameStartTime)
+    }
+
+    @Test
+    fun `only a shared market schedule supplies a missing game time`() {
+        val start = OffsetDateTime.parse("2026-11-29T21:00Z")
+        val market = demoMarketDto().copy(gameStartTime = start)
+        val other = market.copy(gameStartTime = OffsetDateTime.parse("2026-11-29T16:00-05:00"))
+        val event = demoEventDto(id = "1", rawMarkets = listOf(market, other))
+
+        assertEquals(start, event.gameStartTime)
+        assertNull(event.copy(rawMarkets = listOf(market, other.copy(gameStartTime = start.plusDays(1)))).gameStartTime)
+        assertNull(event.copy(rawMarkets = emptyList()).gameStartTime)
+    }
+
+    @Test
+    fun `event reads the documented resolutionSource field`() {
+        json.decodeFromString<EventDto>(
             """{"id":"1","title":"AI bill?","slug":"ai-bill","active":true,
                 "closed":false,"markets":[],"resolutionSource":"Official announcement"}"""
-        )
-
-        assertEquals("Official announcement", event.resolutionSource)
-        assertEquals("ai-bill", event.slug)
+        ).run {
+            assertEquals("Official announcement", resolutionSource)
+            assertEquals("ai-bill", slug)
+        }
     }
 
     @Test
@@ -56,8 +89,7 @@ class EventDtoSerializationTest {
             }
         """.trimIndent()
 
-        val page = json.decodeFromString<PaginationDataDto<EventDto>>(payload)
-        val series = page.data.single().series?.single()
+        val series = json.decodeFromString<PaginationDataDto<EventDto>>(payload).data.single().series?.single()
 
         assertEquals("12051", series?.id)
         assertNull(series?.seriesType)
@@ -68,8 +100,8 @@ class EventDtoSerializationTest {
         val payload = requireNotNull(javaClass.getResource("/polymarket/ai-safety-missing-recurrence.json"))
             .readText()
 
-        val page = json.decodeFromString<PaginationDataDto<EventDto>>(payload)
-        val event = page.data.single()
+        val (events, pagination) = json.decodeFromString<PaginationDataDto<EventDto>>(payload)
+        val event = events.single()
         val series = requireNotNull(event.series).single()
 
         assertEquals("79075", event.id)
@@ -77,7 +109,7 @@ class EventDtoSerializationTest {
         assertEquals("single", series.seriesType)
         assertNull(series.recurrence)
         assertEquals(7L, series.commentCount)
-        assertEquals(1, page.pagination.totalResults)
+        assertEquals(1, pagination.totalResults)
     }
 
 }

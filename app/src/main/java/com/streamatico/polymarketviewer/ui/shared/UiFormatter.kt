@@ -1,18 +1,20 @@
 package com.streamatico.polymarketviewer.ui.shared
 
 import android.content.Context
-import android.text.format.DateFormat
+import android.content.res.Configuration
+import android.icu.text.DateFormat
+import android.os.LocaleList
+import android.text.format.DateFormat.is24HourFormat
 import android.util.Log
-import androidx.core.os.ConfigurationCompat
 import com.streamatico.polymarketviewer.R
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
 import java.time.Duration
 import java.time.OffsetDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.Date
 import java.util.Locale
 import kotlin.math.absoluteValue
 
@@ -25,15 +27,27 @@ internal object UiFormatter {
     private const val SKELETON_MONTH_DAY = "MMMd"
     private const val SKELETON_MONTH_DAY_YEAR = "yMMMd"
 
-    fun formatDateTimeLong(dateTime: OffsetDateTime): String {
-        val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
-        return dateTime.format(formatter)
-    }
+    fun formatLocalDateTime(dateTime: OffsetDateTime, locale: Locale, use24HourClock: Boolean): String =
+        formatDate(dateTime, "${SKELETON_MONTH_DAY_YEAR}${timeSkeleton(use24HourClock)}z", locale)
 
-    // Locale-aware date-only formatting (example in en: Oct 12, 2024)
-    fun formatDateOnly(dateTime: OffsetDateTime): String {
-        val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-        return dateTime.format(formatter)
+    fun formatDateOnly(dateTime: OffsetDateTime, locale: Locale): String =
+        formatDate(dateTime, SKELETON_MONTH_DAY_YEAR, locale)
+
+    private fun formatDate(dateTime: OffsetDateTime, skeleton: String, locale: Locale): String =
+        DateFormat.getInstanceForSkeleton(skeleton, locale).format(Date.from(dateTime.toInstant()))
+
+    fun timeSkeleton(context: Context): String = timeSkeleton(is24HourFormat(context))
+
+    fun timeSkeleton(use24HourClock: Boolean): String = if (use24HourClock) "Hm" else "hm"
+
+    fun localDateFormatter(context: Context, skeleton: String): DateFormat =
+        DateFormat.getInstanceForSkeleton(skeleton, preferredLocale(context.resources.configuration))
+
+    fun preferredLocale(configuration: Configuration): Locale {
+        // Android can put the UI translation's locale ahead of the user's preferred formatting locale.
+        val locales = configuration.locales
+        val preferred = LocaleList.getDefault()[0]
+        return if (locales.indexOf(preferred) >= 0) preferred else locales[0]
     }
 
     fun formatCurrency(value: Double): String {
@@ -81,8 +95,7 @@ internal object UiFormatter {
     }
 
     fun isPriceLow1Percent(price: Double?): Boolean {
-        if(price == null) return false
-        return price > 0 && price < 0.005
+        return price != null && price > 0 && price < 0.005
     }
 
     fun formatPriceAsPercentage(price: Double?): String {
@@ -116,8 +129,6 @@ internal object UiFormatter {
     }
 
     fun getMarketBadgeText(context: Context, badgeState: MarketBadgeState): String {
-        val locale = ConfigurationCompat.getLocales(context.resources.configuration)[0] ?: Locale.getDefault()
-
         return when (badgeState) {
             MarketBadgeState.Resolved -> context.getString(R.string.market_badge_resolved)
             MarketBadgeState.Locked -> context.getString(R.string.market_badge_locked)
@@ -126,7 +137,6 @@ internal object UiFormatter {
                 formatTimeRemainingOrDate(
                     context = context,
                     dateTime = badgeState.endDate,
-                    locale = locale
                 )
             }
             MarketBadgeState.Unknown -> context.getString(R.string.market_badge_unknown)
@@ -136,8 +146,7 @@ internal object UiFormatter {
     fun formatRelativePastTime(
         context: Context,
         dateTime: OffsetDateTime,
-        now: OffsetDateTime = OffsetDateTime.now(dateTime.offset),
-        locale: Locale = Locale.getDefault()
+        now: OffsetDateTime = OffsetDateTime.now(),
     ): String {
         val durationSeconds = ChronoUnit.SECONDS.between(dateTime, now).coerceAtLeast(0)
 
@@ -158,27 +167,17 @@ internal object UiFormatter {
                 val days = durationSeconds / DAY_IN_SECONDS
                 context.getString(R.string.relative_time_days_ago, days)
             }
-            else -> {
-                val formatter = localizedPatternFormatter(locale, SKELETON_MONTH_DAY_YEAR)
-                dateTime.format(formatter)
-            }
+            else -> formatDateOnly(dateTime, preferredLocale(context.resources.configuration))
         }
     }
 
     private fun formatTimeRemainingOrDate(
         context: Context,
-        dateTime: OffsetDateTime?,
-        now: OffsetDateTime? = null,
-        locale: Locale = Locale.getDefault()
+        dateTime: OffsetDateTime,
+        now: OffsetDateTime = OffsetDateTime.now(),
     ): String {
-        if (dateTime == null) return context.getString(R.string.market_badge_unknown)
-
-        val currentTime = now ?: OffsetDateTime.now(dateTime.offset)
-        val durationSeconds = ChronoUnit.SECONDS.between(currentTime, dateTime)
+        val durationSeconds = ChronoUnit.SECONDS.between(now, dateTime)
         if (durationSeconds < 0) return context.getString(R.string.market_badge_resolving)
-
-        val shortDateFormatter = localizedPatternFormatter(locale, SKELETON_MONTH_DAY)
-        val longDateFormatter = localizedPatternFormatter(locale, SKELETON_MONTH_DAY_YEAR)
 
         return when {
             durationSeconds < MINUTE_IN_SECONDS -> context.getString(R.string.market_badge_ends_in_less_than_minute)
@@ -194,19 +193,13 @@ internal object UiFormatter {
                 R.string.market_badge_ends_in_days,
                 durationSeconds / DAY_IN_SECONDS
             )
-            dateTime.year == currentTime.year -> context.getString(
-                R.string.market_badge_ends_on_date,
-                dateTime.format(shortDateFormatter)
-            )
-            else -> context.getString(
-                R.string.market_badge_ends_on_date,
-                dateTime.format(longDateFormatter)
-            )
+            else -> {
+                val zone = ZoneId.systemDefault()
+                val sameYear = dateTime.atZoneSameInstant(zone).year == now.atZoneSameInstant(zone).year
+                val skeleton = if (sameYear) SKELETON_MONTH_DAY else SKELETON_MONTH_DAY_YEAR
+                val date = formatDate(dateTime, skeleton, preferredLocale(context.resources.configuration))
+                context.getString(R.string.market_badge_ends_on_date, date)
+            }
         }
-    }
-
-    private fun localizedPatternFormatter(locale: Locale, skeleton: String): DateTimeFormatter {
-        val pattern = DateFormat.getBestDateTimePattern(locale, skeleton)
-        return DateTimeFormatter.ofPattern(pattern, locale)
     }
 }

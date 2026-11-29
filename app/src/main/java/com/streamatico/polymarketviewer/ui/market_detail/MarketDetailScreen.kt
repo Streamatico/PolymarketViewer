@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +48,7 @@ import com.streamatico.polymarketviewer.data.model.gamma_api.MarketDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.getTitleOrDefault
 import com.streamatico.polymarketviewer.ui.shared.UiError
 import com.streamatico.polymarketviewer.ui.shared.UiFormatter
+import com.streamatico.polymarketviewer.ui.shared.localDateTimeText
 import com.streamatico.polymarketviewer.ui.shared.components.ErrorBox
 import com.streamatico.polymarketviewer.ui.shared.components.LoadingBox
 import com.streamatico.polymarketviewer.ui.shared.components.MyScaffold
@@ -69,12 +69,11 @@ fun MarketDetailScreen(
         isRefreshing = isRefreshing,
         onRefresh = viewModel::refreshMarketDetails,
         onNavigateBack = onNavigateBack,
-        onRetry = { viewModel.retryLoad() }
+        onRetry = viewModel::retryLoad
     )
 }
 
 // Market details presentation (without ViewModel)
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MarketDetailContent(
     uiState: MarketDetailUiState,
@@ -149,7 +148,10 @@ private fun MarketDetailContent(
 
 // Main content on successful load
 @Composable
-fun MarketDetailsContent(market: MarketDto, modifier: Modifier = Modifier) {
+private fun MarketDetailsContent(
+    market: MarketDto,
+    modifier: Modifier = Modifier,
+) {
     var isDescriptionExpanded by remember { mutableStateOf(false) }
 
     val outcomes = market.outcomes
@@ -178,6 +180,13 @@ fun MarketDetailsContent(market: MarketDto, modifier: Modifier = Modifier) {
         // --- Display Title --- //
         item {
             Text(text = market.question, style = MaterialTheme.typography.headlineSmall)
+            market.gameStartTime?.let { start ->
+                Spacer(modifier = Modifier.height(8.dp))
+                InfoRow(
+                    label = stringResource(R.string.detail_game_start),
+                    value = localDateTimeText(start),
+                )
+            }
             Spacer(modifier = Modifier.height(16.dp))
         }
 
@@ -227,12 +236,12 @@ fun MarketDetailsContent(market: MarketDto, modifier: Modifier = Modifier) {
                         InfoRow(label = stringResource(R.string.market_detail_label_liquidity), value = UiFormatter.formatLargeValueUsd(it))
                         Spacer(Modifier.height(8.dp))
                     }
-                    market.startDate?.let {
-                        InfoRow(label = stringResource(R.string.market_detail_label_starts), value = UiFormatter.formatDateTimeLong(it))
+                    market.acceptingOrdersTimestamp?.let {
+                        InfoRow(label = stringResource(R.string.detail_trading_opened), value = localDateTimeText(it))
                         Spacer(Modifier.height(8.dp))
                     }
                     market.endDate?.let {
-                        InfoRow(label = stringResource(R.string.market_detail_label_ends_estimated), value = UiFormatter.formatDateTimeLong(it))
+                        InfoRow(label = stringResource(R.string.detail_market_end_estimated), value = localDateTimeText(it))
                         Spacer(Modifier.height(8.dp))
                     }
                     market.umaResolutionStatus?.let {

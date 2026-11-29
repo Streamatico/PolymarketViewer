@@ -10,6 +10,10 @@ trim_trailing_whitespace = true
 #max_line_length = 120
 #ij_visual_guides = 100
 
+[*.{kt,kts}]
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
+
 [{*.yaml,*.yml}]
 indent_size = 2
 ij_yaml_keep_indents_on_empty_lines = unset

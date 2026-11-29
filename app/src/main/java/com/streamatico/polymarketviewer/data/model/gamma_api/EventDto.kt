@@ -79,8 +79,18 @@ data class EventDto(
 
     // Add other fields as needed (volume24hr, etc.)
 ): BaseEventDto {
+    val gameStartTime: OffsetDateTime? by lazy {
+        val scheduledMarkets = rawMarkets.mapNotNull(MarketDto::gameStartTime)
+        // Without a game ID an undated market may refer to a different game.
+        if (gameId == null && scheduledMarkets.size != rawMarkets.size) {
+            null
+        } else {
+            scheduledMarkets.asSequence().distinctBy(OffsetDateTime::toInstant).singleOrNull()
+        }
+    }
+
     val markets: List<MarketDto> by lazy {
-        val activeMarkets = rawMarkets.filter { it.active } // Filter only active markets
+        val activeMarkets = rawMarkets.filter(MarketDto::active) // Filter only active markets
 
         // TODO: Detect if the event is a sport market more accurately
         val isSportMarket = !showAllOutcomes && !series.isNullOrEmpty()

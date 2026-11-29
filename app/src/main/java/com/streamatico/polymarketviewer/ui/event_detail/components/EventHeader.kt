@@ -30,6 +30,7 @@ import coil3.compose.AsyncImage
 import com.streamatico.polymarketviewer.R
 import com.streamatico.polymarketviewer.data.model.gamma_api.EventDto
 import com.streamatico.polymarketviewer.ui.shared.UiFormatter
+import com.streamatico.polymarketviewer.ui.shared.localDateTimeText
 import com.streamatico.polymarketviewer.ui.tooling.PreviewMocks
 
 @Composable
@@ -46,6 +47,14 @@ fun EventHeader(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+
+        event.gameStartTime?.let {
+            InfoRow(
+                label = stringResource(R.string.detail_game_start),
+                value = localDateTimeText(it),
+            )
+            Spacer(Modifier.height(12.dp))
+        }
 
         // Event image
         if (event.imageUrl != null) {
@@ -138,12 +147,12 @@ fun EventHeader(
                 InfoRow(label = stringResource(R.string.event_detail_label_category), value = it)
                 EventHeaderHorizontalSpacer()
             }
-            event.startDate?.let {
-                InfoRow(label = stringResource(R.string.event_detail_label_starts), value = UiFormatter.formatDateTimeLong(it))
+            event.createdAt?.let {
+                InfoRow(label = stringResource(R.string.detail_event_created), value = localDateTimeText(it))
                 EventHeaderHorizontalSpacer()
             }
             event.endDate?.let {
-                InfoRow(label = stringResource(R.string.event_detail_label_ends_estimated), value = UiFormatter.formatDateTimeLong(it))
+                InfoRow(label = stringResource(R.string.detail_event_end_estimated), value = localDateTimeText(it))
                 EventHeaderHorizontalSpacer()
             }
 

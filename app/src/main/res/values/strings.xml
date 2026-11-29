@@ -104,8 +104,11 @@
     <string name="event_details_failed_to_load_preview">Failed to load event data.</string>
     <string name="event_detail_label_total_volume">Total Volume</string>
     <string name="event_detail_label_category">Category</string>
-    <string name="event_detail_label_starts">Starts</string>
-    <string name="event_detail_label_ends_estimated">Ends (estimated)</string>
+    <string name="detail_game_start">Game start</string>
+    <string name="detail_event_created">Event created</string>
+    <string name="detail_event_end_estimated">Event end (estimated)</string>
+    <string name="detail_trading_opened">Trading opened</string>
+    <string name="detail_market_end_estimated">Market end (estimated)</string>
     <string name="event_detail_label_status">Status</string>
     <string name="event_detail_label_resolution_source">Resolution Source</string>
     <string name="event_detail_outcome_header">Outcome</string>
@@ -139,8 +142,6 @@
     <string name="market_image_content_description">Market image</string>
     <string name="market_detail_label_volume">Volume</string>
     <string name="market_detail_label_liquidity">Liquidity</string>
-    <string name="market_detail_label_starts">Starts</string>
-    <string name="market_detail_label_ends_estimated">Ends (estimated)</string>
     <string name="market_detail_label_resolution_status">Resolution Status</string>
     <string name="market_detail_label_resolution_source">Resolution Source</string>
     <string name="market_detail_outcomes_title">Outcomes:</string>

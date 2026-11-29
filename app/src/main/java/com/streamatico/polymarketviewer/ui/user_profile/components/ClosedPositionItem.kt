@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.streamatico.polymarketviewer.R
 import com.streamatico.polymarketviewer.data.model.data_api.UserClosedPositionDto
 import com.streamatico.polymarketviewer.ui.shared.UiFormatter
+import com.streamatico.polymarketviewer.ui.shared.localDateText
 import com.streamatico.polymarketviewer.ui.shared.components.TrendText
 import com.streamatico.polymarketviewer.ui.tooling.ProfilePreviewMocks
 
@@ -54,7 +55,7 @@ internal fun ClosedPositionItem(
 
         dateFooterText = stringResource(
             R.string.position_closed_on_format,
-            UiFormatter.formatDateOnly(position.timestamp),
+            localDateText(position.timestamp),
         ),
         valueHeading = stringResource(R.string.position_realized_pnl),
         pnl = profit,

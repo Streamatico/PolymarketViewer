@@ -21,7 +21,6 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +41,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -66,6 +65,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
+import com.streamatico.polymarketviewer.ui.shared.UiFormatter
 import com.streamatico.polymarketviewer.ui.widget.EventWidgetPinRequester
 import kotlinx.coroutines.launch
 
@@ -126,7 +126,6 @@ fun EventDetailScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EventDetailsContent(
     uiState: EventDetailUiState,
@@ -160,7 +159,7 @@ private fun EventDetailsContent(
     eventTokenToGroupTitleMap: Map<String, String>
 ) {
     // Determine if the device language is English
-    val isEnglishLocale = Locale.current.language == "en"
+    val isEnglishLocale = UiFormatter.preferredLocale(LocalConfiguration.current).language == "en"
 
     // Hoist LazyListState here
     val listState = rememberLazyListState()
@@ -200,14 +199,7 @@ private fun EventDetailsContent(
                                 tint = if (isInWatchlist) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    }
-
-                    TranslateAction(
-                        isVisible = !isEnglishLocale && uiState is EventDetailUiState.Success,
-                        event = (uiState as? EventDetailUiState.Success)?.event,
-                    )
-
-                    if (uiState is EventDetailUiState.Success) {
+                        TranslateAction(isVisible = !isEnglishLocale, event = uiState.event)
                         EventDetailMoreActions(event = uiState.event)
                     }
                 }
@@ -306,7 +298,7 @@ private fun EventDetailsContentSuccess(
          event.markets.sortedByViewPriority(event.sortByEnum)
     }
     val isBinaryEvent = remember(event.markets) {
-        event.markets.size == 1 && event.markets.firstOrNull()?.isBinaryMarket == true
+        event.markets.singleOrNull()?.isBinaryMarket == true
     }
 
     LazyColumn(

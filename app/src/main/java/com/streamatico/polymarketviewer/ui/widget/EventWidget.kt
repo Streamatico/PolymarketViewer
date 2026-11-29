@@ -10,7 +10,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEach
-import androidx.core.os.ConfigurationCompat
 import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -55,10 +54,7 @@ import com.streamatico.polymarketviewer.ui.widget.tooling.WidgetPreviewMocks
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Locale
+import java.util.Date
 import kotlin.math.max
 
 internal class EventWidget : GlanceAppWidget {
@@ -138,13 +134,7 @@ private fun EventWidgetContent(state: EventWidgetRenderState) {
         ?: selection?.eventTitle
         ?: context.getString(R.string.widget_select_event)
     val volumeText = UiFormatter.formatLargeValueUsd(snapshot?.volume ?: 0.0, suffix = " Vol.")
-    val badgeState = snapshot?.let {
-        MarketBadgeState.from(
-            active = it.active,
-            closed = it.closed,
-            endDate = it.endDate
-        )
-    }
+    val badgeState = snapshot?.run { MarketBadgeState.from(active = active, closed = closed, endDate = endDate) }
     val badgeText = badgeState?.let { UiFormatter.getMarketBadgeText(context, it) }
     val updatedText = formatUpdatedLabel(context, snapshot?.updatedAt)
 
@@ -157,14 +147,7 @@ private fun EventWidgetContent(state: EventWidgetRenderState) {
     val themeColors = GlanceTheme.colors
     val secondaryStyle = TextStyle(color = themeColors.onSurfaceVariant)
     val badgeStyle = TextStyle(
-        color = when (badgeState) {
-            MarketBadgeState.Resolved -> themeColors.onSurfaceVariant
-            MarketBadgeState.Locked -> themeColors.error
-            MarketBadgeState.Resolving,
-            is MarketBadgeState.ActiveEndsOnDate,
-            MarketBadgeState.Unknown,
-            null -> themeColors.onSurfaceVariant
-        }
+        color = if (badgeState == MarketBadgeState.Locked) themeColors.error else themeColors.onSurfaceVariant
     )
 
     val widgetBackgroundColor = themeColors.surface
@@ -178,7 +161,7 @@ private fun EventWidgetContent(state: EventWidgetRenderState) {
             },
         backgroundColor = widgetBackgroundColor,
         titleBar = {
-            val startIcon = if (bitmap != null) ImageProvider(bitmap) else ImageProvider(R.drawable.ic_event_default)
+            val startIcon = bitmap?.let(::ImageProvider) ?: ImageProvider(R.drawable.ic_event_default)
 
             WidgetTitleBar(
                 startIcon = startIcon,
@@ -442,19 +425,14 @@ private fun formatUpdatedLabel(context: Context, updatedAt: OffsetDateTime?): St
     val duration = Duration.between(updatedAt.toInstant(), Instant.now())
     val minutes = max(1, duration.toMinutes())
 
-    val value = if (minutes < 60 * 24) {
-        val locale = context.getCurrentLocale()
-        val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
-        updatedAt.atZoneSameInstant(ZoneId.systemDefault()).format(formatter)
+    val minutesPerDay = Duration.ofDays(1).toMinutes()
+    val value = if (minutes < minutesPerDay) {
+        UiFormatter.localDateFormatter(context, UiFormatter.timeSkeleton(context)).format(Date.from(updatedAt.toInstant()))
     } else {
-        "${minutes / (60 * 24)}d"
+        "${minutes / minutesPerDay}d"
     }
 
     return context.getString(R.string.widget_updated_format, value)
-}
-
-private fun Context.getCurrentLocale(): Locale {
-    return ConfigurationCompat.getLocales(this.resources.configuration)[0] ?: Locale.getDefault()
 }
 
 private data class WidgetPinPreviewState(

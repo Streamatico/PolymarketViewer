@@ -20,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -43,12 +45,15 @@ import com.patrykandpatrick.vico.compose.common.component.ShapeComponent
 import com.patrykandpatrick.vico.compose.common.component.rememberTextComponent
 import com.patrykandpatrick.vico.compose.common.rememberHorizontalLegend
 import com.streamatico.polymarketviewer.data.model.gamma_api.EventDto
+import com.streamatico.polymarketviewer.ui.event_detail.OrderedChartLabel
 import com.streamatico.polymarketviewer.ui.event_detail.LegendLabelKey
 import com.streamatico.polymarketviewer.ui.event_detail.TimeRange
+import com.streamatico.polymarketviewer.ui.shared.UiFormatter
+import com.streamatico.polymarketviewer.ui.shared.uses24HourClock
 import com.streamatico.polymarketviewer.ui.tooling.PreviewMocks
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.util.Date
 
 @Composable
 fun EventChartSection(
@@ -63,7 +68,7 @@ fun EventChartSection(
         .toTypedArray()
 
     val lineColors = remember(event.markets.size) {
-        (0 until event.markets.size).map { index ->
+        event.markets.indices.map { index ->
             Color.hsl(
                 hue = (index * (360f / (event.markets.size.takeIf { it > 0 } ?: 1))) % 360f,
                 saturation = 0.9f,
@@ -72,19 +77,16 @@ fun EventChartSection(
         }
     }
 
-    val xAxisValueFormatter = remember(selectedRange) {
+    val context = LocalContext.current
+    val skeleton = when (selectedRange) {
+        TimeRange.H1, TimeRange.H6, TimeRange.D1 -> UiFormatter.timeSkeleton(uses24HourClock())
+        TimeRange.W1, TimeRange.M1 -> "MMMd"
+        TimeRange.ALL -> "yMMM"
+    }
+    val xAxisValueFormatter = remember(skeleton, LocalConfiguration.current.locales, ZoneId.systemDefault()) {
+        val formatter = UiFormatter.localDateFormatter(context, skeleton)
         CartesianValueFormatter { _: CartesianMeasuringContext, value: Double, _ ->
-            val timestampSeconds = value.toLong()
-
-            val instant = Instant.ofEpochSecond(timestampSeconds)
-            val zoneId = ZoneId.systemDefault()
-            val pattern = when (selectedRange) {
-                TimeRange.H1, TimeRange.H6, TimeRange.D1 -> "HH:mm"
-                TimeRange.W1, TimeRange.M1 -> "dd MMM"
-                TimeRange.ALL -> "MMM uuuu"
-            }
-            val formatter = DateTimeFormatter.ofPattern(pattern).withZone(zoneId)
-            formatter.format(instant)
+            formatter.format(Date.from(Instant.ofEpochSecond(value.toLong())))
         }
     }
 
@@ -176,8 +178,7 @@ private fun rememberEventChartLegend(
     return rememberHorizontalLegend(
         items = { extraStore ->
             extraStore[LegendLabelKey]
-                .toList()
-                .sortedBy { it.order }
+                .sortedBy(OrderedChartLabel::order)
                 .forEachIndexed { index, orderedLabel ->
                     add(
                         LegendItem(
