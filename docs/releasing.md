@@ -20,7 +20,7 @@ The user handles the commit, push, release workflow, and publication manually.
 Run from the repository root with JDK 21 and the Gradle wrapper:
 
 ```sh
-git diff --check
+git diff HEAD --check
 ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
 ```
 
