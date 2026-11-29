@@ -1,6 +1,5 @@
 package com.streamatico.polymarketviewer.di
 
-import android.content.Context
 import android.util.Log
 import com.streamatico.polymarketviewer.BuildConfig
 import com.streamatico.polymarketviewer.data.network.PolymarketDnsResolver
@@ -10,7 +9,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.UserAgent
-import io.ktor.client.plugins.cache.HttpCache
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.logging.LogLevel
@@ -50,6 +48,10 @@ private object AndroidLogger : Logger {
  * Provides HTTP clients for different API endpoints.
  */
 val networkModule = module {
+    single {
+        Cache(File(androidContext().cacheDir, HTTP_CACHE_DIRECTORY_NAME), NETWORK_CACHE_SIZE_BYTES)
+    }
+
     single<Dns>(named(POLYMARKET_DNS_QUALIFIER)) {
         PolymarketDnsResolver(
             context = androidContext(),
@@ -60,24 +62,24 @@ val networkModule = module {
 
     single(named(PolymarketHttpClientNames.GAMMA_CLIENT)) {
         createHttpClient(
-            context = androidContext(),
             baseUrl = BASE_GAMMA_URL,
+            diskCache = get(),
             dns = get(named(POLYMARKET_DNS_QUALIFIER))
         )
     }
 
     single(named(PolymarketHttpClientNames.CLOB_CLIENT)) {
         createHttpClient(
-            context = androidContext(),
             baseUrl = BASE_CLOB_URL,
+            diskCache = get(),
             dns = get(named(POLYMARKET_DNS_QUALIFIER))
         )
     }
 
     single(named(PolymarketHttpClientNames.DATA_CLIENT)) {
         createHttpClient(
-            context = androidContext(),
             baseUrl = BASE_DATA_URL,
+            diskCache = get(),
             dns = get(named(POLYMARKET_DNS_QUALIFIER))
         )
     }
@@ -93,19 +95,12 @@ val networkModule = module {
     }
 }
 
-private fun createHttpClient(context: Context, baseUrl: String, dns: Dns): HttpClient {
+private fun createHttpClient(baseUrl: String, diskCache: Cache, dns: Dns): HttpClient {
     return HttpClient(OkHttp) {
 
         engine {
             config {
-                cache(
-                    Cache(
-                        directory = File(context.cacheDir, HTTP_CACHE_DIRECTORY_NAME),
-                        // $0.05 worth of phone storage in 2020
-                        maxSize = NETWORK_CACHE_SIZE_BYTES
-                    )
-                )
-
+                cache(diskCache)
                 dns(dns)
             }
         }
@@ -128,16 +123,10 @@ private fun createHttpClient(context: Context, baseUrl: String, dns: Dns): HttpC
         // Logging configuration
         if (BuildConfig.DEBUG) {
             install(Logging) {
-                logger = AndroidLogger // Use custom Android Logger
-                level = LogLevel.BODY
-                // filter { request -> request.url.host.contains("ktor.io") } // Example filter
+                logger = AndroidLogger
+                // Large event pages can exhaust the heap if Ktor logs their bodies.
+                level = LogLevel.INFO
             }
-        }
-
-        // Install HttpCache
-        install(HttpCache) {
-            // Default configuration uses an in-memory cache
-            // For persistent disk cache, further setup is needed (e.g., via OkHttp engine config)
         }
 
         // Other plugins can be installed here, e.g., HttpRequestRetry, HttpTimeout

@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamatico.polymarketviewer.data.model.gamma_api.EventDto
+import com.streamatico.polymarketviewer.data.model.gamma_api.PaginationDataDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.TagDto
 import com.streamatico.polymarketviewer.domain.repository.PolymarketEventsSortOrder
 import com.streamatico.polymarketviewer.domain.repository.PolymarketRepository
@@ -51,7 +52,7 @@ class EventListViewModel(
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
     private val _isLoadingMore = MutableStateFlow(false)
     val isLoadingMore: StateFlow<Boolean> = _isLoadingMore.asStateFlow()
-    private val _canLoadMore = MutableStateFlow(true)
+    private val _canLoadMore = MutableStateFlow(false)
     val canLoadMore: StateFlow<Boolean> = _canLoadMore.asStateFlow()
     private val loadTracker = LoadTracker()
     private var hasSuccessfulLoadInSession = false
@@ -89,7 +90,7 @@ class EventListViewModel(
 
     private fun loadEventsInternal(mode: LoadMode) {
         val loadContext = prepareLoad(mode) ?: return
-        resetEventsForFreshLoadIfNeeded(mode)
+        if (mode.resetsList) _canLoadMore.value = false
 
         when (val queryPlan = buildQueryPlan(loadContext)) {
             QueryPlan.EmptyWatchlist -> handleEmptyWatchlist(loadContext)
@@ -163,8 +164,8 @@ class EventListViewModel(
                     )
                     return null
                 }
+                offsetToLoad = (_uiState.value as? EventListUiState.Success)?.nextOffset ?: return null
                 requestId = reserveLoadRequestId()
-                offsetToLoad = loadTracker.currentOffset
                 _isLoadingMore.value = true
             }
 
@@ -187,13 +188,6 @@ class EventListViewModel(
             selectedSortOrder = selectedSortOrder,
             offset = offsetToLoad,
         )
-    }
-
-    private fun resetEventsForFreshLoadIfNeeded(mode: LoadMode) {
-        if (!mode.resetsList) return
-
-        loadTracker.currentOffset = 0
-        _canLoadMore.value = true
     }
 
     private fun buildQueryPlan(loadContext: LoadContext): QueryPlan {
@@ -240,7 +234,6 @@ class EventListViewModel(
         _isLoadingMore.value = false
         _canLoadMore.value = false
         loadTracker.activeJob = null
-        loadTracker.currentOffset = 0
     }
 
     private fun launchEventsLoad(
@@ -272,7 +265,7 @@ class EventListViewModel(
                         return@onSuccess
                     }
 
-                    handleEventsSuccess(loadContext, newEvents.data)
+                    handleEventsSuccess(loadContext, newEvents)
                 }
                 result.onFailure { throwable ->
                     if (!isLatestRequest(loadContext.requestId)) {
@@ -290,17 +283,17 @@ class EventListViewModel(
 
     private fun handleEventsSuccess(
         loadContext: LoadContext,
-        fetchedEvents: List<EventDto>,
+        page: PaginationDataDto<EventDto>,
     ) {
-        _canLoadMore.value = fetchedEvents.size == PAGE_SIZE
+        val fetchedEvents = page.data
+        _canLoadMore.value = page.pagination.hasMore && fetchedEvents.isNotEmpty()
         val combinedEvents = if (loadContext.mode == LoadMode.PAGINATION) {
             currentVisibleEvents() + fetchedEvents
         } else {
             fetchedEvents
         }
-        val uniqueEvents = combinedEvents.distinctBy { it.id }
-        loadTracker.currentOffset = uniqueEvents.size
-        publishSuccess(uniqueEvents, loadContext.selectedTag, loadContext.selectedSortOrder)
+        val uniqueEvents = combinedEvents.distinctBy(EventDto::id)
+        publishSuccess(uniqueEvents, loadContext, nextOffset = loadContext.offset + fetchedEvents.size)
     }
 
     private fun handleEventsFailure(
@@ -312,16 +305,12 @@ class EventListViewModel(
             _canLoadMore.value = false
         }
 
-        val visibleEvents = currentVisibleEvents()
-        if (loadContext.mode != LoadMode.PAGINATION || visibleEvents.isEmpty()) {
+        if (loadContext.mode != LoadMode.PAGINATION || currentVisibleEvents().isEmpty()) {
             _uiState.value = EventListUiState.Error(
                 error = throwable.toUiError(title = "Failed to load events"),
                 showDnsSettings = throwable.isDnsError() && !hasSuccessfulLoadInSession
             )
-            return
         }
-
-        publishSuccess(visibleEvents, loadContext.selectedTag, loadContext.selectedSortOrder)
     }
 
     private fun finishLoad(loadContext: LoadContext) {
@@ -331,13 +320,6 @@ class EventListViewModel(
             LoadMode.REFRESH -> _isRefreshing.value = false
             LoadMode.PAGINATION -> _isLoadingMore.value = false
             LoadMode.INITIAL -> Unit
-        }
-
-        if (loadContext.mode == LoadMode.INITIAL && _uiState.value is EventListUiState.Loading) {
-            val visibleEvents = currentVisibleEvents()
-            if (visibleEvents.isNotEmpty()) {
-                publishSuccess(visibleEvents, loadContext.selectedTag, loadContext.selectedSortOrder)
-            }
         }
 
         loadTracker.activeJob = null
@@ -357,12 +339,12 @@ class EventListViewModel(
 
     private fun publishSuccess(
         events: List<EventDto>,
-        tagSlug: String,
-        sortOrder: PolymarketEventsSortOrder,
+        loadContext: LoadContext,
+        nextOffset: Int,
     ) {
         hasSuccessfulLoadInSession = true
 
-        val displayEvents = if (sortOrder == PolymarketEventsSortOrder.DEFAULT_SORT_ORDER) {
+        val displayEvents = if (loadContext.selectedSortOrder == PolymarketEventsSortOrder.DEFAULT_SORT_ORDER) {
             events.sortedWith(
                 compareBy { if (it.featured == true) it.featuredOrder else 1000 }
             )
@@ -372,8 +354,10 @@ class EventListViewModel(
 
         _uiState.value = EventListUiState.Success(
             events = displayEvents,
-            tagSlug = tagSlug,
-            sortOrder = sortOrder,
+            tagSlug = loadContext.selectedTag,
+            sortOrder = loadContext.selectedSortOrder,
+            nextOffset = nextOffset,
+            requestId = loadContext.requestId,
         )
     }
 
@@ -434,7 +418,6 @@ private sealed interface QueryPlan {
 }
 
 private class LoadTracker {
-    var currentOffset: Int = 0
     var activeJob: Job? = null
     var activeRequestId: Long = 0L
 }
@@ -444,12 +427,14 @@ sealed interface EventListUiState {
     data class Success(
         val events: List<EventDto>,
         val tagSlug: String = POLYMARKET_EVENTS_SLUG_ALL,
-        val sortOrder: PolymarketEventsSortOrder = PolymarketEventsSortOrder.DEFAULT_SORT_ORDER
+        val sortOrder: PolymarketEventsSortOrder = PolymarketEventsSortOrder.DEFAULT_SORT_ORDER,
+        val nextOffset: Int = events.size,
+        val requestId: Long = 0,
     ) : EventListUiState
     data class Error(val error: UiError, val showDnsSettings: Boolean = false) : EventListUiState
 }
 
-private const val PAGE_SIZE = 20
+private const val PAGE_SIZE = 10
 private const val TAG = "EventListViewModel"
 
 const val POLYMARKET_EVENTS_SLUG_ALL = "all"

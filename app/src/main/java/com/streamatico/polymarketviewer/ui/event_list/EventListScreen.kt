@@ -47,12 +47,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,7 +61,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -85,9 +85,7 @@ import com.streamatico.polymarketviewer.ui.shared.components.ErrorBoxSecondaryAc
 import com.streamatico.polymarketviewer.ui.shared.components.LoadingBox
 import com.streamatico.polymarketviewer.ui.shared.components.MyScaffold
 import com.streamatico.polymarketviewer.ui.tooling.PreviewMocks
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
@@ -227,7 +225,7 @@ private fun EventListScreenContent(
     )
 
     if (showBottomSheet) {
-        val sheetState = rememberModalBottomSheetState()
+        val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
 
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
@@ -309,7 +307,6 @@ private fun EventListScreenContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EventListContent(
     uiState: EventListUiState,
@@ -334,10 +331,6 @@ fun EventListContent(
     onNavigateToAbout: (() -> Unit)?
 ) {
     val gridState = rememberLazyGridState()
-    val latestCanLoadMore by rememberUpdatedState(canLoadMore)
-    val latestIsLoadingMore by rememberUpdatedState(isLoadingMore)
-    val latestIsRefreshing by rememberUpdatedState(isRefreshing)
-    val latestEventsCount by rememberUpdatedState((uiState as? EventListUiState.Success)?.events?.size ?: 0)
 
     var isGridDisplayed by remember { mutableStateOf(false) }
     LaunchedEffect(selectedTagSlug, selectedSortOrder) {
@@ -457,7 +450,7 @@ fun EventListContent(
                                 onRefresh = onRefresh,
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                val adaptiveInfo = currentWindowAdaptiveInfo()
+                                val adaptiveInfo = currentWindowAdaptiveInfoV2()
 
                                 // Determine number of columns for the grid
                                 val gridCells = if(adaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(WIDTH_DP_MEDIUM_LOWER_BOUND)) {
@@ -495,24 +488,17 @@ fun EventListContent(
                                     }
                                 }
 
-                                LaunchedEffect(gridState) {
-                                    snapshotFlow { gridState.layoutInfo }
-                                        .map { layoutInfo ->
-                                            val visibleItemsInfo = layoutInfo.visibleItemsInfo
-                                            if (visibleItemsInfo.isEmpty() || latestEventsCount == 0) {
-                                                false
-                                            } else {
-                                                val lastVisibleItemIndex = visibleItemsInfo.lastOrNull()?.index ?: -1
-                                                lastVisibleItemIndex != -1 && lastVisibleItemIndex >= latestEventsCount - LOAD_MORE_THRESHOLD
-                                            }
+                                if (canLoadMore && !isLoadingMore && !isRefreshing &&
+                                    uiState.tagSlug == selectedTagSlug && uiState.sortOrder == selectedSortOrder
+                                ) {
+                                    // A reload can publish the same cards and offset as the previous request.
+                                    LaunchedEffect(gridState, uiState.requestId) {
+                                        val count = uiState.events.size
+                                        snapshotFlow { gridState.layoutInfo }.first { layout ->
+                                            layout.totalItemsCount == count && layout.visibleItemsInfo.lastOrNull()?.index == count - 1
                                         }
-                                        .distinctUntilChanged()
-                                        .filter { shouldLoadMore -> shouldLoadMore }
-                                        .collect {
-                                            if (latestCanLoadMore && !latestIsLoadingMore && !latestIsRefreshing) {
-                                                onLoadMore()
-                                            }
-                                        }
+                                        onLoadMore()
+                                    }
                                 }
                             }
                         }
@@ -538,8 +524,6 @@ fun EventListContent(
         }
     }
 }
-
-private const val LOAD_MORE_THRESHOLD = 5
 
 @Composable
 private fun OverflowMenuAction(

@@ -50,6 +50,7 @@ import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -71,6 +72,7 @@ class EventListViewModelTest {
         assertEquals(POLYMARKET_EVENTS_SLUG_ALL, successState.tagSlug)
         assertEquals(PolymarketEventsSortOrder.DEFAULT_SORT_ORDER, successState.sortOrder)
         assertEquals(1, repository.eventRequests.size)
+        assertEquals(PAGE_SIZE_TEST, repository.eventRequests.single().limit)
         assertEquals(0, repository.eventRequests.single().offset)
         assertFalse(repository.eventRequests.single().forceRefresh)
         assertEquals(1, viewModel.tagsState.value.size)
@@ -126,10 +128,12 @@ class EventListViewModelTest {
     @Test
     fun `pagination appends unique events and advances offset`() = runViewModelTest {
         val firstPage = events("page", PAGE_SIZE_TEST)
-        val secondPage = listOf(event("page-19")) + events("page-next", PAGE_SIZE_TEST - 1)
+        val newEvents = events("page-next", PAGE_SIZE_TEST - 1)
+        val secondPage = listOf(firstPage.last()) + newEvents
         val repository = RecordingPolymarketRepository().apply {
             enqueueEventsResult(successPage(firstPage))
             enqueueEventsResult(successPage(secondPage))
+            enqueueEventsResult(successPage(firstPage, hasMore = false))
         }
         val viewModel = createViewModel(repository = repository)
         advanceUntilIdle()
@@ -139,10 +143,16 @@ class EventListViewModelTest {
 
         assertEquals(listOf(0, PAGE_SIZE_TEST), repository.eventRequests.map { it.offset })
         val successState = assertInstanceOf(EventListUiState.Success::class.java, viewModel.uiState.value)
-        assertEquals(PAGE_SIZE_TEST + PAGE_SIZE_TEST - 1, successState.events.size)
-        assertEquals(1, successState.events.count { it.id == "page-19" })
+        assertEquals(firstPage + newEvents, successState.events)
         assertTrue(viewModel.canLoadMore.value)
         assertFalse(viewModel.isLoadingMore.value)
+
+        viewModel.loadMoreEvents()
+        advanceUntilIdle()
+
+        assertEquals(PAGE_SIZE_TEST * 2, repository.eventRequests.last().offset)
+        assertEquals(successState.events, (viewModel.uiState.value as EventListUiState.Success).events)
+        assertFalse(viewModel.canLoadMore.value)
     }
 
     @Test
@@ -191,6 +201,44 @@ class EventListViewModelTest {
         assertEquals(listOf("refresh-0", "refresh-1", "refresh-2", "refresh-3"), successState.events.map { it.id })
         assertFalse(viewModel.isRefreshing.value)
         assertFalse(viewModel.isLoadingMore.value)
+    }
+
+    @Test
+    fun `returning to a category enables pagination only after its first page reloads`() = runViewModelTest {
+        val firstPage = events("all", PAGE_SIZE_TEST)
+        val nextPage = events("more", 1)
+        val repository = RecordingPolymarketRepository().apply {
+            enqueueEventsResult(successPage(firstPage))
+            enqueuePendingEventsCall() // Original pagination for All
+            enqueuePendingEventsCall() // Initial load for NFL
+        }
+        val returningToAll = repository.enqueuePendingEventsCall()
+        repository.enqueueEventsResult(successPage(nextPage))
+        val viewModel = createViewModel(repository)
+        advanceUntilIdle()
+
+        viewModel.loadMoreEvents()
+        runCurrent()
+        viewModel.selectTag("nfl")
+        runCurrent()
+        viewModel.selectTag(POLYMARKET_EVENTS_SLUG_ALL)
+        runCurrent()
+
+        val visiblePage = assertInstanceOf(EventListUiState.Success::class.java, viewModel.uiState.value)
+        assertEquals(firstPage, visiblePage.events)
+        assertFalse(viewModel.canLoadMore.value)
+        returningToAll.complete(successPage(firstPage))
+        advanceUntilIdle()
+        assertTrue(viewModel.canLoadMore.value)
+        val reloadedPage = assertInstanceOf(EventListUiState.Success::class.java, viewModel.uiState.value)
+        assertNotEquals(visiblePage.requestId, reloadedPage.requestId)
+
+        viewModel.loadMoreEvents()
+        runCurrent()
+        assertEquals(listOf(null, null, "nfl", null, null), repository.eventRequests.map { it.tagSlug })
+        assertEquals(listOf(0, PAGE_SIZE_TEST, 0, 0, PAGE_SIZE_TEST), repository.eventRequests.map { it.offset })
+        val result = assertInstanceOf(EventListUiState.Success::class.java, viewModel.uiState.value)
+        assertEquals(firstPage + nextPage, result.events)
     }
 
     @Test
@@ -294,41 +342,26 @@ class EventListViewModelTest {
         return UserPreferencesRepository(InMemoryPreferencesDataStore())
     }
 
-    private fun successPage(events: List<EventDto>): Result<PaginationDataDto<EventDto>> {
+    private fun successPage(
+        events: List<EventDto>,
+        hasMore: Boolean = events.size == PAGE_SIZE_TEST,
+    ): Result<PaginationDataDto<EventDto>> {
         return Result.success(
             PaginationDataDto(
                 data = events,
                 pagination = PaginationDto(
-                    hasMore = events.size == PAGE_SIZE_TEST,
+                    hasMore = hasMore,
                     totalResults = events.size,
                 ),
-            )
+            ),
         )
     }
 
     private fun events(prefix: String, count: Int): List<EventDto> {
         return (0 until count).map { index ->
-            event(
-                id = "$prefix-$index",
-                featured = false,
-                featuredOrder = null,
-            )
+            val id = "$prefix-$index"
+            demoEventDto(id = id, title = id, slug = id, featured = false, featuredOrder = null)
         }
-    }
-
-    private fun event(
-        id: String,
-        featured: Boolean? = false,
-        featuredOrder: Int? = null,
-    ): EventDto {
-        return demoEventDto(
-            id = id,
-            title = id,
-            slug = id,
-            rawMarkets = emptyList(),
-            featured = featured,
-            featuredOrder = featuredOrder,
-        )
     }
 }
 
@@ -530,7 +563,7 @@ private class InMemoryPreferencesDataStore : DataStore<Preferences> {
     }
 }
 
-private const val PAGE_SIZE_TEST = 20
+private const val PAGE_SIZE_TEST = 10
 private const val POLYMARKET_GAMES_TAG_ID_FOR_TEST: Long = 100639
 
 
