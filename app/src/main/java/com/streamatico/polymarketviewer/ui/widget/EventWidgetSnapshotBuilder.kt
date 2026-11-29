@@ -15,38 +15,39 @@ import com.streamatico.polymarketviewer.ui.shared.MarketDisplayRow
 import com.streamatico.polymarketviewer.ui.shared.UiFormatter
 import com.streamatico.polymarketviewer.ui.shared.toDisplayRows
 import com.streamatico.polymarketviewer.ui.shared.totalDisplayRowsCount
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.time.OffsetDateTime
+import java.util.UUID
 
 internal object EventWidgetSnapshotBuilder {
     suspend fun build(
         context: Context,
         event: BaseEventDto
     ): EventWidgetSnapshot {
-        val imageCachePath = event.imageUrl?.let {
-            downloadAndCacheImage(context, it, event.id)
+        val imageCachePath = event.imageUrl?.let { downloadAndCacheImage(context, it, event.id) }
+        val rows = event.toDisplayRows().take(MAX_CACHED_ROWS).map { row ->
+            val logoPath = row.team?.logo?.takeIf(String::isNotBlank)?.let { url ->
+                val key = UUID.nameUUIDFromBytes(url.toByteArray())
+                downloadAndCacheImage(context, url, "team-$key", isTeamLogo = true)
+            }
+            row.toWidgetRow(logoPath)
         }
-
-        return internalBuild(
-            event = event,
-            imageCachePath = imageCachePath
-        )
+        return buildSnapshot(event, rows, imageCachePath)
     }
 
-    internal fun buildMock(event: BaseEventDto) : EventWidgetSnapshot {
-        return internalBuild(
-            event = event,
-            imageCachePath = null
-        )
+    internal fun buildMock(event: BaseEventDto): EventWidgetSnapshot {
+        val rows = event.toDisplayRows().take(MAX_CACHED_ROWS).map { it.toWidgetRow() }
+        return buildSnapshot(event, rows, null)
     }
 
-    private fun internalBuild(
+    private fun buildSnapshot(
         event: BaseEventDto,
+        rows: List<EventWidgetRow>,
         imageCachePath: String?
     ): EventWidgetSnapshot {
-        val rows: List<EventWidgetRow> = buildRows(event)
-        val totalRowsCount = buildTotalRowsCount(event)
-
         return EventWidgetSnapshot(
             eventId = event.id,
             eventSlug = event.slug,
@@ -58,7 +59,8 @@ internal object EventWidgetSnapshotBuilder {
             updatedAt = OffsetDateTime.now(),
             endDate = event.endDate,
             rows = rows,
-            totalRowsCount = totalRowsCount,
+            totalRowsCount = event.totalDisplayRowsCount(),
+            leagueName = event.leagueName,
             imageCachePath = imageCachePath
         )
     }
@@ -66,44 +68,55 @@ internal object EventWidgetSnapshotBuilder {
     private suspend fun downloadAndCacheImage(
         context: Context,
         imageUrl: String,
-        eventId: String
-    ): String? = runCatching {
-        val imageLoader = SingletonImageLoader.get(context)
-        val request = ImageRequest.Builder(context)
-            .data(imageUrl)
-            .size(IMAGE_SIZE_PX, IMAGE_SIZE_PX)
-            .scale(Scale.FILL)
-            .transformations(RoundedCornersTransformation(IMAGE_CORNER_RADIUS))
-            .allowHardware(false) // required to read pixels and save to file
-            .build()
-
-        val bitmap = ((imageLoader.execute(request) as? SuccessResult)?.image as? BitmapImage)?.bitmap//?.roundedWithBackground(IMAGE_CORNER_RADIUS)
-            ?: return@runCatching null
-
-        val file = File(context.cacheDir, "widget_images/$eventId.png")
-        file.parentFile?.mkdirs()
-        file.outputStream().use {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 90, it)
+        cacheKey: String,
+        isTeamLogo: Boolean = false,
+    ): String? = withContext(Dispatchers.IO) {
+        val directory = File(context.cacheDir, "widget_images")
+        val file = File(directory, "$cacheKey.png")
+        try {
+            val size = if (isTeamLogo) TEAM_LOGO_SIZE_PX else IMAGE_SIZE_PX
+            val request = ImageRequest.Builder(context)
+                .data(imageUrl)
+                .size(size, size)
+                .apply {
+                    if (isTeamLogo) {
+                        scale(Scale.FIT)
+                    } else {
+                        scale(Scale.FILL)
+                        transformations(RoundedCornersTransformation(IMAGE_CORNER_RADIUS))
+                    }
+                }
+                .allowHardware(false)
+                .build()
+            val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult
+            val bitmap = (result?.image as? BitmapImage)?.bitmap
+            if (bitmap != null) {
+                directory.mkdirs()
+                val temp = File.createTempFile("image-", ".png", directory)
+                try {
+                    if (temp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }) {
+                        temp.renameTo(file)
+                    }
+                } finally {
+                    temp.delete()
+                }
+            }
+        } catch (_: IOException) {
+            // Keep the previous image if the cache cannot be updated.
         }
-        file.absolutePath
-    }.getOrNull()
-
-    private fun buildRows(event: BaseEventDto): List<EventWidgetRow> =
-        event.toDisplayRows()
-            .take(MAX_CACHED_ROWS)
-            .map { it.toWidgetRow() }
-
-    private fun buildTotalRowsCount(event: BaseEventDto): Int =
-        event.totalDisplayRowsCount()
+        file.takeIf { it.isFile }?.absolutePath
+    }
 }
 
 private const val MAX_CACHED_ROWS = 50
+private const val TEAM_LOGO_SIZE_PX = 72
 private const val IMAGE_SIZE_PX = 150  // Reduced from 200 to match smaller 40dp icon size
 private const val IMAGE_CORNER_RADIUS = 24f
 
-private fun MarketDisplayRow.toWidgetRow() = EventWidgetRow(
+private fun MarketDisplayRow.toWidgetRow(logoPath: String? = null) = EventWidgetRow(
     title = title,
     price = price,
     displayValue = resolvedOutcome ?: UiFormatter.formatPriceAsPercentage(price),
-    resolutionStatus = resolutionStatus
+    resolutionStatus = resolutionStatus,
+    teamLogoCachePath = logoPath
 )

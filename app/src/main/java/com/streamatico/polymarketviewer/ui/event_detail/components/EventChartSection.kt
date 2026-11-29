@@ -1,13 +1,17 @@
 package com.streamatico.polymarketviewer.ui.event_detail.components
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -15,6 +19,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -22,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -45,7 +51,8 @@ import com.patrykandpatrick.vico.compose.common.component.ShapeComponent
 import com.patrykandpatrick.vico.compose.common.component.rememberTextComponent
 import com.patrykandpatrick.vico.compose.common.rememberHorizontalLegend
 import com.streamatico.polymarketviewer.data.model.gamma_api.EventDto
-import com.streamatico.polymarketviewer.ui.event_detail.OrderedChartLabel
+import com.streamatico.polymarketviewer.R
+import com.streamatico.polymarketviewer.ui.event_detail.ChartHistoryState
 import com.streamatico.polymarketviewer.ui.event_detail.LegendLabelKey
 import com.streamatico.polymarketviewer.ui.event_detail.TimeRange
 import com.streamatico.polymarketviewer.ui.shared.UiFormatter
@@ -55,27 +62,29 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Date
 
+private val chartLineColors = listOf(
+    Color(0xFF8966C5), // Purple
+    Color(0xFF008984), // Teal
+    Color(0xFFC47B29), // Amber
+    Color(0xFF1773B7), // Blue
+    Color(0xFFC64561), // Raspberry
+)
+
 @Composable
 fun EventChartSection(
     chartModelProducer: CartesianChartModelProducer,
     event: EventDto,
     selectedRange: TimeRange,
     onRangeSelected: (TimeRange) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    chartState: ChartHistoryState = ChartHistoryState.Ready,
+    onRetryChart: () -> Unit = {},
 ) {
     val timeRanges = TimeRange.entries
         .filter { it != TimeRange.H6 }
         .toTypedArray()
 
-    val lineColors = remember(event.markets.size) {
-        event.markets.indices.map { index ->
-            Color.hsl(
-                hue = (index * (360f / (event.markets.size.takeIf { it > 0 } ?: 1))) % 360f,
-                saturation = 0.9f,
-                lightness = 0.6f
-            )
-        }
-    }
+    val outcomes = event.matchOutcomes
 
     val context = LocalContext.current
     val skeleton = when (selectedRange) {
@@ -91,6 +100,19 @@ fun EventChartSection(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        if (outcomes.isNotEmpty()) {
+            Text(stringResource(R.string.event_match_result), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                outcomes.forEachIndexed { index, outcome ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).background(chartLineColors[index], CircleShape))
+                        Text("${outcome.label}  ${UiFormatter.formatPriceAsPercentage(outcome.price)}", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -123,19 +145,36 @@ fun EventChartSection(
 
         Spacer(modifier = Modifier.height(2.dp))
 
+        when (chartState) {
+            ChartHistoryState.Loading -> {
+                CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                return@Column
+            }
+            ChartHistoryState.Empty -> {
+                Text(stringResource(R.string.chart_no_price_history), style = MaterialTheme.typography.bodyMedium)
+                return@Column
+            }
+            ChartHistoryState.Partial, ChartHistoryState.Error -> {
+                val message = if (chartState == ChartHistoryState.Partial) R.string.chart_partial_history else R.string.chart_history_error
+                Text(stringResource(message), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = onRetryChart) { Text(stringResource(R.string.action_retry)) }
+                if (chartState == ChartHistoryState.Error) return@Column
+            }
+            ChartHistoryState.Ready -> Unit
+        }
+
+        val lines = chartLineColors.map { color ->
+            LineCartesianLayer.rememberLine(LineCartesianLayer.LineFill.single(Fill(color)))
+        }
         val lineLayer = rememberLineCartesianLayer(
-            LineCartesianLayer.LineProvider.series(
-                lineColors.map { color ->
-                    LineCartesianLayer.rememberLine(LineCartesianLayer.LineFill.single(Fill(color)))
-                }
-            ),
+            remember(lines) {
+                LineCartesianLayer.LineProvider { key, index, _ -> lines[(key as? Int ?: index) % lines.size] }
+            },
             rangeProvider = EventChartRangeProvider
         )
 
-        val legend = if(event.markets.size > 1) {
-            rememberEventChartLegend(
-                lineColors = lineColors
-            )
+        val legend = if (outcomes.isEmpty() && event.markets.size > 1) {
+            rememberEventChartLegend()
         } else null
 
         CartesianChartHost(
@@ -170,19 +209,16 @@ fun EventChartSection(
 }
 
 @Composable
-private fun rememberEventChartLegend(
-    lineColors: List<Color>
-) : Legend<CartesianMeasuringContext, CartesianDrawingContext> {
+private fun rememberEventChartLegend(): Legend<CartesianMeasuringContext, CartesianDrawingContext> {
     val legendItemLabelComponent = rememberTextComponent(style = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant))
 
     return rememberHorizontalLegend(
         items = { extraStore ->
             extraStore[LegendLabelKey]
-                .sortedBy(OrderedChartLabel::order)
-                .forEachIndexed { index, orderedLabel ->
+                .forEach { orderedLabel ->
                     add(
                         LegendItem(
-                            ShapeComponent(Fill(lineColors[index]), CircleShape),
+                            ShapeComponent(Fill(chartLineColors[orderedLabel.order % chartLineColors.size]), CircleShape),
                             legendItemLabelComponent,
                             orderedLabel.label,
                         )

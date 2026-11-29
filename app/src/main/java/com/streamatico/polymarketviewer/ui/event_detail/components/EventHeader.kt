@@ -39,6 +39,14 @@ fun EventHeader(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
+        event.leagueName?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+        }
         // Event title
         Text(
             modifier = Modifier.padding(bottom = 8.dp),

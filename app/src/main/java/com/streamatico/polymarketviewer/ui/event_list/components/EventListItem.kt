@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.streamatico.polymarketviewer.R
 import com.streamatico.polymarketviewer.data.model.gamma_api.BaseEventDto
+import com.streamatico.polymarketviewer.data.model.gamma_api.MatchTeamDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.MarketResolutionStatus
 import com.streamatico.polymarketviewer.domain.model.EventType
 import com.streamatico.polymarketviewer.ui.shared.MarketBadgeState
@@ -81,7 +83,7 @@ fun EventListItem(
             Column {
                 // --- Header (Image + Title) --- //
                 Row(
-                    modifier = Modifier.padding(
+                    modifier = Modifier.heightIn(min = 52.dp).padding(
                         start = 16.dp,
                         top = 12.dp,
                         end = 48.dp, // Add padding for bookmark icon
@@ -89,7 +91,7 @@ fun EventListItem(
                     ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (event.imageUrl != null) {
+                    if (event.imageUrl != null && event.matchOutcomes.none { it.team?.hasBadge == true }) {
                         AsyncImage(
                             model = event.imageUrl,
                             contentDescription = event.title,
@@ -159,16 +161,12 @@ fun EventListItem(
                         ), // Adjusted padding
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Volume on the left
-                    event.volume?.let {
-                        Text(
-                            text = UiFormatter.formatLargeValueUsd(it, suffix = stringResource(R.string.volume_suffix)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.outline,
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.weight(1f)) // Push end date to the right
+                    Text(
+                        text = UiFormatter.eventCardMetadata(event.volume, event.leagueName, stringResource(R.string.volume_suffix)),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     // Badge status on the right
                     val badgeState = MarketBadgeState.from(
@@ -272,6 +270,7 @@ private fun CategoricalMarketContent(
                 title = row.title,
                 price = row.price,
                 marketResolutionStatus = row.resolutionStatus,
+                team = row.team,
                 resolvedOutcome = row.resolvedOutcome
             )
         }
@@ -354,7 +353,8 @@ private fun MarketRow(
     title: String,
     price: Double?,
     marketResolutionStatus: MarketResolutionStatus?,
-    resolvedOutcome: String? = null
+    resolvedOutcome: String? = null,
+    team: MatchTeamDto? = null
 ) {
     Row(
         modifier = Modifier
@@ -362,6 +362,9 @@ private fun MarketRow(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (team != null && team.hasBadge) {
+            TeamBadge(team)
+        }
         val isResolved = marketResolutionStatus == MarketResolutionStatus.RESOLVED
 
         OutcomeTextRow(

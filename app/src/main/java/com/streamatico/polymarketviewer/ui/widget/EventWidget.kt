@@ -6,7 +6,10 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEach
@@ -14,6 +17,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
@@ -25,6 +29,7 @@ import androidx.glance.appwidget.components.CircleIconButton
 import androidx.glance.appwidget.components.Scaffold
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.color.ColorProviders
 import androidx.glance.currentState
 import androidx.glance.layout.Alignment
@@ -35,6 +40,7 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.preview.ExperimentalGlancePreviewApi
 import androidx.glance.preview.Preview
@@ -51,6 +57,12 @@ import com.streamatico.polymarketviewer.ui.widget.components.WidgetHorizontalDiv
 import com.streamatico.polymarketviewer.ui.widget.components.WidgetTitleBar
 import com.streamatico.polymarketviewer.ui.widget.theme.PolymarketGlanceTheme
 import com.streamatico.polymarketviewer.ui.widget.tooling.WidgetPreviewMocks
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -60,18 +72,31 @@ import kotlin.math.max
 internal class EventWidget : GlanceAppWidget {
     override val sizeMode: SizeMode = SizeMode.Exact
 
-    private val _pinPreviewState: WidgetPinPreviewState
+    private val pinPreview: EventWidgetRenderState?
 
-    constructor () : this(null)
+    constructor() : this(null)
 
-    private constructor (pinPreviewState: EventWidgetRenderState?) : super() {
-        _pinPreviewState = WidgetPinPreviewState(pinPreviewState)
+    private constructor(preview: EventWidgetRenderState?) : super() {
+        pinPreview = preview
     }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent {
-            PolymarketGlanceTheme {
-                EventWidgetContent(_pinPreviewState)
+        coroutineScope {
+            val initialSnapshot = if (pinPreview == null) getAppWidgetState<Preferences>(context, id).readSnapshot() else pinPreview.snapshot
+            // All size variants in this Glance session share the same decoded images.
+            val snapshots = MutableStateFlow(initialSnapshot)
+            val images = snapshots.map { snapshot ->
+                val paths = listOfNotNull(snapshot?.imageCachePath) + snapshot?.rows.orEmpty().mapNotNull { it.teamLogoCachePath }
+                paths.distinct().associateWith { path -> BitmapFactory.decodeFile(path)?.let(::ImageProvider) }
+            }.flowOn(Dispatchers.IO).stateIn(this)
+
+            provideContent {
+                val state = pinPreview ?: currentState<Preferences>().let { prefs ->
+                    remember(prefs) { EventWidgetRenderState(prefs.readSelection(), prefs.readSnapshot(), false) }
+                }
+                SideEffect { snapshots.value = state.snapshot }
+                val providers by images.collectAsState()
+                PolymarketGlanceTheme { EventWidgetContent(state, providers) }
             }
         }
     }
@@ -82,29 +107,9 @@ internal class EventWidget : GlanceAppWidget {
 }
 
 @Composable
-private fun EventWidgetContent(previewState: WidgetPinPreviewState) {
-    val state = if (previewState.state != null) {
-        previewState.state
-    } else {
-        val preferences = currentState<Preferences>()
-
-        EventWidgetRenderState(
-            selection = preferences.readSelection(),
-            snapshot = preferences.readSnapshot(),
-            disableInteractions = false
-        )
-    }
-
-    EventWidgetContent(
-        state = state
-    )
-}
-
-@Composable
-private fun EventWidgetContent(state: EventWidgetRenderState) {
+private fun EventWidgetContent(state: EventWidgetRenderState, images: Map<String, ImageProvider?> = emptyMap()) {
     val context = LocalContext.current
     val size = LocalSize.current
-    val sizeClass = resolveSizeClass(size.height)
 
     val selection = state.selection
     val snapshot = state.snapshot
@@ -114,26 +119,25 @@ private fun EventWidgetContent(state: EventWidgetRenderState) {
 
     val isBinaryEvent = snapshot?.eventType == EventType.BinaryEvent
 
-    val bitmap = snapshot?.imageCachePath?.let { path ->
-        runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+    val fontScale = context.resources.configuration.fontScale.coerceAtLeast(1f)
+    val rowHeight = maxOf(TEAM_LOGO_SIZE, ROW_TEXT_HEIGHT * fontScale) + ROW_BOTTOM_PADDING
+    val desiredBodyHeight = if (isBinaryEvent) HERO_HEIGHT * fontScale + PROGRESS_SECTION_HEIGHT else {
+        rowHeight * rows.size.coerceIn(1, PRIORITY_ROWS)
     }
-
-    val showFooter = shouldShowFooter(size.height)
-    val maxRows = calculateRowLimit(
-        height = size.height,
-        isBinaryEvent = isBinaryEvent,
-        showFooter = showFooter,
-        sizeClass = sizeClass
-    )
-    val hasOverflow = rows.size > maxRows
-    val reservedRows = if (hasOverflow) 1 else 0
-    val visibleRows = rows.take((maxRows - reservedRows).coerceAtLeast(1))
-    val remaining = max(totalRowsCount - visibleRows.size, 0)
+    val normalHeight = HEADER_HEIGHT + desiredBodyHeight + FOOTER_BOTTOM_PADDING
+    val compact = size.height < normalHeight
+    val showFooter = size.height >= normalHeight + FOOTER_HEIGHT * fontScale
+    val headerHeight = if (compact) COMPACT_TITLE_HEIGHT * fontScale else HEADER_HEIGHT + FOOTER_BOTTOM_PADDING
+    val available = size.height - headerHeight - (if (showFooter) FOOTER_HEIGHT * fontScale else 0.dp)
+    val slots = (available / rowHeight).toInt().coerceIn(1, MAX_VISIBLE_ROWS)
+    val showMore = totalRowsCount > slots && slots > 1
+    val visibleRows = rows.take(if (showMore) slots - 1 else slots)
+    val remaining = if (showMore) totalRowsCount - visibleRows.size else 0
 
     val title = snapshot?.eventTitle
         ?: selection?.eventTitle
         ?: context.getString(R.string.widget_select_event)
-    val volumeText = UiFormatter.formatLargeValueUsd(snapshot?.volume ?: 0.0, suffix = " Vol.")
+    val metadata = UiFormatter.eventCardMetadata(snapshot?.volume, snapshot?.leagueName, glanceStringResource(R.string.volume_suffix))
     val badgeState = snapshot?.run { MarketBadgeState.from(active = active, closed = closed, endDate = endDate) }
     val badgeText = badgeState?.let { UiFormatter.getMarketBadgeText(context, it) }
     val updatedText = formatUpdatedLabel(context, snapshot?.updatedAt)
@@ -152,69 +156,67 @@ private fun EventWidgetContent(state: EventWidgetRenderState) {
 
     val widgetBackgroundColor = themeColors.surface
 
-    Scaffold(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .cornerRadius(16.dp)
-            .let { modifier ->
-                if (clickAction != null) modifier.clickable(clickAction) else modifier
-            },
-        backgroundColor = widgetBackgroundColor,
-        titleBar = {
-            val startIcon = bitmap?.let(::ImageProvider) ?: ImageProvider(R.drawable.ic_event_default)
-
-            WidgetTitleBar(
-                startIcon = startIcon,
-                startIconSize = IMAGE_WIDTH,
-                title = title,
-                actions = {
-                    if (!state.disableInteractions) {
-                        CircleIconButton(
-                            onClick = EventWidgetActions.refreshWidgetAction(),
-                            imageProvider = ImageProvider(R.drawable.ic_refresh),
-                            contentDescription = null,
-                            backgroundColor = widgetBackgroundColor,
-                        )
-                    }
-                }
+    @Composable
+    fun RefreshButton() {
+        if (!state.disableInteractions) {
+            CircleIconButton(
+                onClick = EventWidgetActions.refreshWidgetAction(),
+                imageProvider = ImageProvider(R.drawable.ic_refresh),
+                contentDescription = context.getString(R.string.widget_refresh),
+                backgroundColor = widgetBackgroundColor
             )
         }
-    ) {
-        Column(modifier = GlanceModifier.fillMaxSize()) {
-            Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
-                if (visibleRows.isEmpty()) {
-                    val placeholderText = if (selection == null) {
-                        context.getString(R.string.widget_select_event)
-                    } else {
-                        context.getString(R.string.widget_loading)
-                    }
-                    Text(text = placeholderText, style = secondaryStyle)
-                } else {
-                    if (isBinaryEvent) {
-                        BinaryEventContent(
-                            themeColors = themeColors,
-                            row = visibleRows.first()
-                        )
-                    } else {
-                        MultiRowEventContent(
-                            themeColors = themeColors,
-                            rows = visibleRows,
-                            remaining = remaining
-                        )
-                    }
-                }
+    }
+
+    @Composable
+    fun Outcomes() {
+        when {
+            visibleRows.isEmpty() -> Text(
+                text = context.getString(if (selection == null) R.string.widget_select_event else R.string.widget_loading),
+                style = secondaryStyle
+            )
+            isBinaryEvent -> BinaryEventContent(themeColors, visibleRows.first())
+            else -> MultiRowEventContent(themeColors, visibleRows, remaining, images, showStatus = !compact)
+        }
+    }
+
+    Scaffold(
+        modifier = GlanceModifier.fillMaxSize().cornerRadius(16.dp).let { modifier ->
+            if (clickAction != null) modifier.clickable(clickAction) else modifier
+        },
+        backgroundColor = widgetBackgroundColor,
+        titleBar = {
+            if (!compact) {
+                WidgetTitleBar(
+                    startIcon = images[snapshot?.imageCachePath] ?: ImageProvider(R.drawable.ic_event_default),
+                    startIconSize = IMAGE_WIDTH,
+                    title = title,
+                    actions = { RefreshButton() }
+                )
             }
+        }
+    ) {
+        if (compact) {
+            // Keep the full refresh touch target beside the content to leave room for the outcomes.
+            Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    Text(title, maxLines = 1, style = TextStyle(color = themeColors.onSurface, fontWeight = FontWeight.Bold))
+                    Outcomes()
+                }
+                RefreshButton()
+            }
+            return@Scaffold
+        }
+        Column(modifier = GlanceModifier.fillMaxSize()) {
+            Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) { Outcomes() }
 
             if (showFooter) {
                 WidgetHorizontalDivider()
 
                 // Footer: Two rows for better information grouping
                 Column {
-                    // Row 1: Volume (left), [reserved space for future] (right)
-                    Row(modifier = GlanceModifier.fillMaxWidth()) {
-                        Text(text = volumeText, maxLines = 1, style = secondaryStyle)
-                        Spacer(modifier = GlanceModifier.defaultWeight())
-                        // Reserved space for future info (e.g., status badge, participant count)
+                    if (metadata.isNotEmpty()) {
+                        Text(text = metadata, maxLines = 1, style = secondaryStyle)
                     }
 
                     // Row 2: Status badge (left), Updated time (right)
@@ -241,7 +243,9 @@ private fun EventWidgetContent(state: EventWidgetRenderState) {
 private fun MultiRowEventContent(
     themeColors: ColorProviders,
     rows: List<EventWidgetRow>,
-    remaining: Int
+    remaining: Int,
+    images: Map<String, ImageProvider?>,
+    showStatus: Boolean
 ) {
     // Wrap header elements in a single Column
     // so the outer defaultWeight Column's child count stays within the
@@ -256,7 +260,9 @@ private fun MultiRowEventContent(
                 OutcomeRowContent(
                     themeColors = themeColors,
                     row = row,
-                    isFirst = isFirst
+                    isFirst = isFirst,
+                    logo = images[row.teamLogoCachePath],
+                    showStatus = showStatus
                 )
                 overallIndex++
             }
@@ -326,7 +332,9 @@ private fun BinaryEventContent(
 private fun OutcomeRowContent(
     themeColors: ColorProviders,
     row: EventWidgetRow,
-    isFirst: Boolean
+    isFirst: Boolean,
+    logo: ImageProvider?,
+    showStatus: Boolean
 ) {
     val rowTitleStyle = TextStyle(
         color = themeColors.onSurface,
@@ -345,15 +353,24 @@ private fun OutcomeRowContent(
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
-            .padding(bottom = ROW_BOTTOM_PADDING)
+            .padding(bottom = ROW_BOTTOM_PADDING),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        logo?.let {
+            Image(
+                provider = it,
+                contentDescription = null,
+                modifier = GlanceModifier.size(TEAM_LOGO_SIZE)
+            )
+            Spacer(GlanceModifier.width(6.dp))
+        }
         Text(
             text = row.title,
             modifier = GlanceModifier.defaultWeight(),
             maxLines = 1,
             style = rowTitleStyle
         )
-        if (row.resolutionStatus != null) {
+        if (showStatus && row.resolutionStatus != null) {
             Spacer(modifier = GlanceModifier.width(8.dp))
 
             val resolutionText = when (row.resolutionStatus) {
@@ -390,36 +407,6 @@ private fun glanceStringResource(@StringRes id: Int): String =
 private fun glancePluralResource(@PluralsRes id: Int, quantity: Int, vararg formatArgs: Any): String =
     LocalContext.current.resources.getQuantityString(id, quantity, *formatArgs)
 
-private fun calculateRowLimit(
-    height: Dp,
-    isBinaryEvent: Boolean,
-    showFooter: Boolean,
-    sizeClass: WidgetSizeClass
-): Int {
-    val headerHeight = HEADER_HEIGHT
-    val available = height -
-        CONTENT_VERTICAL_PADDING -
-        headerHeight -
-        (if (showFooter) FOOTER_HEIGHT else 0.dp) -
-        (if (isBinaryEvent) PROGRESS_SECTION_HEIGHT else 0.dp) -
-        (if (isBinaryEvent) HERO_HEIGHT else 0.dp)
-    val rows = (max(0f, available.value) / ROW_SLOT_HEIGHT.value).toInt() - ROW_FIT_SAFETY_ROWS
-    return rows.coerceIn(sizeClass.minRows, sizeClass.maxRows)
-}
-
-private fun shouldShowFooter(height: Dp): Boolean {
-    return height >= FOOTER_MIN_HEIGHT
-}
-
-private fun resolveSizeClass(height: Dp): WidgetSizeClass {
-    val value = height.value
-    return when {
-        //value < SMALL_HEIGHT_THRESHOLD -> WidgetSizeClass.Small
-        value < MEDIUM_HEIGHT_THRESHOLD -> WidgetSizeClass.Medium
-        else -> WidgetSizeClass.Large
-    }
-}
-
 private fun formatUpdatedLabel(context: Context, updatedAt: OffsetDateTime?): String? {
     if (updatedAt == null) return null
     val duration = Duration.between(updatedAt.toInstant(), Instant.now())
@@ -434,10 +421,6 @@ private fun formatUpdatedLabel(context: Context, updatedAt: OffsetDateTime?): St
 
     return context.getString(R.string.widget_updated_format, value)
 }
-
-private data class WidgetPinPreviewState(
-    val state: EventWidgetRenderState?
-)
 
 internal data class EventWidgetRenderState(
     val selection: EventWidgetSelection?,
@@ -488,28 +471,17 @@ private fun EventWidgetLoadingPreview() {
     }
 }
 
-private val CONTENT_VERTICAL_PADDING = 16.dp
-private val HEADER_HEIGHT = 40.dp
+private val IMAGE_WIDTH = 40.dp
+private val HEADER_HEIGHT = IMAGE_WIDTH + 24.dp // Title bar icon padding and row padding.
+private val COMPACT_TITLE_HEIGHT = 20.dp
 private val FOOTER_BOTTOM_PADDING = 8.dp
-private val FOOTER_HEIGHT = (18.dp * 2) + 2.dp + FOOTER_BOTTOM_PADDING  // Two rows + spacer between + bottom padding
-private val ROW_CONTENT_HEIGHT = 19.dp
+private val FOOTER_HEIGHT = 52.dp // Divider, metadata and update time.
+private val ROW_TEXT_HEIGHT = 21.dp
+private val TEAM_LOGO_SIZE = 20.dp
+private val ROW_BOTTOM_PADDING = 5.dp
 private val PROGRESS_BAR_HEIGHT = 8.dp
-private val PROGRESS_SECTION_HEIGHT = PROGRESS_BAR_HEIGHT + 10.dp  // Updated spacer from 6dp to 10dp
-private val HERO_HEIGHT = 36.dp + 4.dp
-private val IMAGE_WIDTH = 40.dp   // Changed from 56.dp to match in-app cards
-private val FOOTER_MIN_HEIGHT = 112.dp
-private val ROW_BOTTOM_PADDING = 5.dp  // Increased from 2.dp for better readability
-private val ROW_SLOT_HEIGHT = ROW_CONTENT_HEIGHT + ROW_BOTTOM_PADDING
-private const val ROW_FIT_SAFETY_ROWS = 1
-// RemoteViews (Glance's rendering backend) limits direct children of any
-// Column/Row to 10. Rows are chunked into groups of MAX_ROWS_PER_GROUP so
-// each nested Column stays within that limit.
-private const val MAX_ROWS_PER_GROUP = 8
-//private const val SMALL_HEIGHT_THRESHOLD = 230f
-private const val MEDIUM_HEIGHT_THRESHOLD = 360f
-
-private enum class WidgetSizeClass(val minRows: Int, val maxRows: Int) {
-//    Small(minRows = 3, maxRows = 8),
-    Medium(minRows = 4, maxRows = 15),
-    Large(minRows = 10, maxRows = 23)
-}
+private val PROGRESS_SECTION_HEIGHT = PROGRESS_BAR_HEIGHT + 10.dp
+private val HERO_HEIGHT = 40.dp
+private const val PRIORITY_ROWS = 3 // Both teams and the optional draw.
+private const val MAX_VISIBLE_ROWS = 23
+private const val MAX_ROWS_PER_GROUP = 8 // Glance allows ten direct children per container.

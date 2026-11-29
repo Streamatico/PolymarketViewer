@@ -6,11 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.compose.cartesian.data.lineModel
 import com.patrykandpatrick.vico.compose.common.data.ExtraStore
-import com.streamatico.polymarketviewer.data.model.clob_api.TimeseriesPointDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.CommentDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.EventDto
-import com.streamatico.polymarketviewer.data.model.gamma_api.MarketDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.getTitleOrDefault
+import com.streamatico.polymarketviewer.data.model.gamma_api.isYesOutcome
 import com.streamatico.polymarketviewer.data.model.gamma_api.yesPrice
 import com.streamatico.polymarketviewer.domain.repository.CommentsParentEntityId
 import com.streamatico.polymarketviewer.domain.repository.CommentsParentEntityType
@@ -21,8 +20,8 @@ import com.streamatico.polymarketviewer.ui.shared.UiError
 import com.streamatico.polymarketviewer.ui.shared.toUiError
 
 import com.streamatico.polymarketviewer.data.preferences.WatchlistInteractor
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -63,8 +62,9 @@ class EventDetailViewModel(
     // Expose the outcome map state flow publicly
     val eventOutcomeTokensMap: StateFlow<Map<String, String>> = _eventOutcomeTokensMap.asStateFlow()
 
-    private val _isChartAvailable = MutableStateFlow(true)
-    val isChartAvailable: StateFlow<Boolean> = _isChartAvailable.asStateFlow()
+    private val _chartState = MutableStateFlow(ChartHistoryState.Loading)
+    val chartState = _chartState.asStateFlow()
+    private var chartHistory: ChartHistory? = null
 
     // Map for displaying badge text (Token ID -> Market Title like "Pierre Poilievre")
     private val _eventTokenToGroupTitleMap = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -72,6 +72,7 @@ class EventDetailViewModel(
 
     // --- Chart State --- //
     val chartModelProducer: CartesianChartModelProducer = CartesianChartModelProducer()
+    private var chartJob: Job? = null
     private val _selectedTimeRange = MutableStateFlow(TimeRange.M1)
     val selectedTimeRange: StateFlow<TimeRange> = _selectedTimeRange.asStateFlow()
 
@@ -172,100 +173,55 @@ class EventDetailViewModel(
     // --- Chart Loading --- //
     private fun loadChartData(timeRange: TimeRange) {
         val currentEvent = (uiState.value as? EventDetailUiState.Success)?.event ?: return
-        Log.d(TAG, "Loading chart data for range: $timeRange")
+        val history = ChartHistory(currentEvent.chartTokens())
+        chartHistory = history
+        _chartState.value = ChartHistoryState.Loading
+        chartJob?.cancel()
+        requestChartHistory(history, timeRange)
+    }
 
-        val topMarkets = currentEvent.markets
-            .filter { it.yesPrice().let { price -> price != null && price > 0.0 } }
-            .sortedByDescending { it.yesPrice() }
-            .take(5)
+    fun retryChart() {
+        if (chartJob?.isActive == true) return
+        val history = chartHistory ?: return
+        if (_chartState.value == ChartHistoryState.Error) _chartState.value = ChartHistoryState.Loading
+        requestChartHistory(history, _selectedTimeRange.value)
+    }
 
-        viewModelScope.launch {
-            // --- Load data asynchronously ---
-            val deferredResults = topMarkets.mapNotNull { market ->
-
-                val tokenId = market.clobTokenIds?.firstOrNull()
-                if (tokenId == null) {
-                    Log.w(TAG, "No valid clobTokenId found for market ${market.id}")
-                    null
-                } else {
-                    async { // Restore repository call
-                        polymarketRepository.getMarketTimeseries(
-                            marketTokenId = tokenId,
-                            interval = timeRange.apiInterval,
-                            resolutionInMinutes = timeRange.apiResolutionMins,
-                        )
-                    }
-                }
+    private fun requestChartHistory(history: ChartHistory, timeRange: TimeRange) {
+        chartJob = viewModelScope.launch {
+            val state = history.load { token ->
+                polymarketRepository.getMarketTimeseries(
+                    marketTokenId = token.id,
+                    interval = timeRange.apiInterval,
+                    resolutionInMinutes = timeRange.apiResolutionMins,
+                ).onFailure { if (it !is CancellationException) Log.e(TAG, "Failed to load history for ${token.label}", it) }
             }
-
-            // --- Process results --- //
-            val results = deferredResults.awaitAll()
-
-            val combinedMarketsResults = mutableListOf<InternalMarketTimeseries>()
-
-            results.forEachIndexed { originalIndex, result: Result<List<TimeseriesPointDto>> ->
-                result.onSuccess { pointsDto: List<TimeseriesPointDto> ->
-                    val market = topMarkets[originalIndex]
-                    Log.d(
-                        TAG,
-                        "Received ${pointsDto.size} points for market ${market.id}"
-                    )
-
-                    val chartEntries = pointsDto.map { point ->
-                        point.close.let { price ->
-                            // Convert timestamp (assumed seconds) to milliseconds for the chart's X-axis
-                            val xValue = roundEpochToTimeRange(point.timestamp, timeRange) // Timestamp in seconds
-                            val yValue = price.toFloat() * 100f
-                            // Populate the map for the axis formatter, using milliseconds for consistency
-                            xValue to yValue
-                        }
-                    }
-                    if (chartEntries.isNotEmpty()) {
-                        combinedMarketsResults.add(
-                            InternalMarketTimeseries(
-                                market = market,
-                                yesPrice = market.yesPrice() ?: -1.0,
-                                timeseries = chartEntries
+            val series = history.series
+            if (series.isEmpty()) {
+                _chartState.value = state
+                return@launch
+            }
+            try {
+                chartModelProducer.runTransaction {
+                    lineModel {
+                        series.forEach { (token, points) ->
+                            series(
+                                x = points.map { roundEpochToTimeRange(it.timestamp, timeRange) },
+                                y = points.map { it.close * 100 },
+                                key = token.order,
                             )
-                        )
-                    }
-                }.onFailure { throwable ->
-                    val market = topMarkets[originalIndex]
-                    Log.e(
-                        TAG,
-                        "Failed to load timeseries for market ${market.id}",
-                        throwable
-                    )
-                }
-            }
-
-            // --- Update Vico Chart --- //
-            if (!combinedMarketsResults.isEmpty()) {
-                _isChartAvailable.value = true
-                try {
-                    chartModelProducer.runTransaction {
-                        lineModel {
-                            combinedMarketsResults.forEach { x ->
-                                series(
-                                    x.timeseries.map { it.first },
-                                    x.timeseries.map { it.second })
-                            }
-                        }
-                        extras { extraStore ->
-                            extraStore[LegendLabelKey] =
-                                combinedMarketsResults.mapIndexed { index, value ->
-                                    OrderedChartLabel(
-                                        index,
-                                        value.market.getChartLabel()
-                                    )
-                                }.toSet()
                         }
                     }
-                } catch (e: Throwable) {
-                    Log.e(TAG, "Error during runTransaction with real data", e)
+                    extras { store ->
+                        store[LegendLabelKey] = series.map { (token, _) -> OrderedChartLabel(token.order, token.label) }
+                    }
                 }
-            } else {
-                _isChartAvailable.value = false
+                _chartState.value = state
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _chartState.value = ChartHistoryState.Error
+                Log.e(TAG, "Failed to update chart", e)
             }
         }
     }
@@ -364,12 +320,6 @@ class EventDetailViewModel(
         loadEventDetailsAndInitialData(isManualRefresh = true)
     }
 
-    private data class InternalMarketTimeseries(
-        val market: MarketDto,
-        val yesPrice: Double,
-        val timeseries: List<Pair<Long, Float>>
-    )
-
     // --- Helper function to process flat list into hierarchy --- //
     private fun processComments(flatList: List<CommentDto>): List<HierarchicalComment> {
         // Group replies by their parent ID
@@ -423,8 +373,33 @@ private fun roundEpochToMinutes(epochSeconds: Long, minutes: Int): Long {
 
 
 private const val DEFAULT_COMMENTS_LIMIT = 40
+private const val MAX_CHART_MARKETS = 5
 
-internal val LegendLabelKey = ExtraStore.Key<Set<OrderedChartLabel>>()
+internal data class ChartToken(val id: String, val label: String, val order: Int)
+internal fun EventDto.chartTokens(): List<ChartToken> {
+    if (matchOutcomes.isNotEmpty()) {
+        return matchOutcomes.mapIndexedNotNull { order, outcome ->
+            outcome.market.clobTokenIds?.getOrNull(outcome.outcomeIndex)?.takeIf { it.isNotBlank() }?.let { id ->
+                ChartToken(id, outcome.label, order)
+            }
+        }
+    }
+    val candidates = markets.asSequence()
+        .sortedByDescending { it.yesPrice() ?: 0.0 }
+        .mapNotNull { market ->
+            val index = market.outcomes.indexOfFirst(::isYesOutcome).coerceAtLeast(0)
+            val id = market.clobTokenIds?.getOrNull(index)
+            if (id.isNullOrBlank()) null else market to id
+        }
+        .take(MAX_CHART_MARKETS)
+        .toList()
+    val priced = candidates.filter { (market, _) -> (market.yesPrice() ?: 0.0) > 0.0 }
+    return priced.ifEmpty { candidates }.mapIndexed { order, (market, id) ->
+        ChartToken(id, market.getChartLabel(), order)
+    }
+}
+
+internal val LegendLabelKey = ExtraStore.Key<List<OrderedChartLabel>>()
 internal data class OrderedChartLabel(val order: Int, val label: String)
 
 // --- Data class for Hierarchical Comments --- //

@@ -22,7 +22,8 @@ internal data class EventWidgetRow(
     val title: String,
     val price: Double?,
     val displayValue: String,
-    val resolutionStatus: MarketResolutionStatus? = null
+    val resolutionStatus: MarketResolutionStatus? = null,
+    val teamLogoCachePath: String? = null
 )
 
 @Serializable
@@ -38,7 +39,8 @@ internal data class EventWidgetSnapshot(
     val endDate: OffsetDateTime? = null,
     val rows: List<EventWidgetRow>,
     val totalRowsCount: Int = 0,
-    val imageCachePath: String? = null
+    val imageCachePath: String? = null,
+    val leagueName: String? = null
 )
 
 internal data class EventWidgetSelection(

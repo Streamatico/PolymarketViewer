@@ -124,6 +124,9 @@ internal object UiFormatter {
         }.replace(",", " ")
     }
 
+    fun eventCardMetadata(volume: Double?, leagueName: String?, volumeSuffix: String): String =
+        listOfNotNull(volume?.let { formatLargeValueUsd(it, volumeSuffix) }, leagueName).joinToString(" · ")
+
     fun formatLargeValueUsd(value: Double, suffix: String = ""): String {
         return "$${formatLargeValue(value)}$suffix"
     }

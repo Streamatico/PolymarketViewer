@@ -2,6 +2,7 @@ package com.streamatico.polymarketviewer.ui.shared
 
 import com.streamatico.polymarketviewer.data.model.gamma_api.BaseEventDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.BaseMarketDto
+import com.streamatico.polymarketviewer.data.model.gamma_api.MatchTeamDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.MarketResolutionStatus
 import com.streamatico.polymarketviewer.data.model.gamma_api.getResolutionStatus
 import com.streamatico.polymarketviewer.data.model.gamma_api.getResolvedOutcome
@@ -55,7 +56,8 @@ data class MarketDisplayRow(
     val title: String,
     val price: Double?,
     val resolutionStatus: MarketResolutionStatus?,
-    val resolvedOutcome: String? = null
+    val resolvedOutcome: String? = null,
+    val team: MatchTeamDto? = null,
 )
 
 /**
@@ -68,10 +70,7 @@ fun BaseEventDto.toDisplayRows(): List<MarketDisplayRow> {
     return when (eventType) {
         EventType.BinaryEvent -> listOf(markets.first().toBinaryDisplayRow())
 
-        EventType.CategoricalMarket -> {
-            val mainMarket = markets.firstOrNull { it.groupItemThreshold == 0.0 } ?: markets.first()
-            mainMarket.toCategoricalDisplayRows()
-        }
+        EventType.CategoricalMarket -> categoricalDisplayRows()
 
         EventType.MultiMarket -> {
             val sortedMarkets = markets.sortedByViewPriority(sortByEnum)
@@ -91,10 +90,7 @@ fun BaseEventDto.toCompactDisplayRows(limit: Int): List<MarketDisplayRow> {
     return when (eventType) {
         EventType.BinaryEvent -> listOf(markets.first().toBinaryDisplayRow())
 
-        EventType.CategoricalMarket -> {
-            val mainMarket = markets.firstOrNull { it.groupItemThreshold == 0.0 } ?: markets.first()
-            mainMarket.toCategoricalDisplayRows().take(limit)
-        }
+        EventType.CategoricalMarket -> categoricalDisplayRows().take(limit)
 
         EventType.MultiMarket -> {
             val sortedMarkets = markets.sortedForCompactDisplay(limit)
@@ -110,10 +106,7 @@ fun BaseEventDto.totalDisplayRowsCount(): Int {
 
     return when (eventType) {
         EventType.BinaryEvent -> 1
-        EventType.CategoricalMarket -> {
-            val mainMarket = markets.firstOrNull { it.groupItemThreshold == 0.0 } ?: markets.first()
-            mainMarket.outcomes.size
-        }
+        EventType.CategoricalMarket -> if (matchOutcomes.isEmpty()) mainCategoricalMarket().outcomes.size else matchOutcomes.size
         EventType.MultiMarket -> {
             val categoricalMarket = markets.firstOrNull { it.outcomes.size > 2 }
             categoricalMarket?.outcomes?.size ?: markets.size
@@ -129,6 +122,18 @@ private fun BaseMarketDto.toBinaryDisplayRow(): MarketDisplayRow {
         resolvedOutcome = getResolvedOutcome()
     )
 }
+
+private fun BaseEventDto.categoricalDisplayRows(): List<MarketDisplayRow> {
+    if (matchOutcomes.isNotEmpty()) {
+        return matchOutcomes.map {
+            MarketDisplayRow(it.label, it.price, it.market.getResolutionStatus(), team = it.team)
+        }
+    }
+    return mainCategoricalMarket().toCategoricalDisplayRows()
+}
+
+private fun BaseEventDto.mainCategoricalMarket(): BaseMarketDto =
+    baseMarkets.firstOrNull { it.groupItemThreshold == 0.0 } ?: baseMarkets.first()
 
 private fun BaseMarketDto.toCategoricalDisplayRows(): List<MarketDisplayRow> {
     val resolutionStatus = getResolutionStatus()

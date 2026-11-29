@@ -12,6 +12,10 @@
     <string name="app_logo_content_description">Logo</string>
     <string name="loading">Loading…</string>
     <string name="no_items">No items</string>
+    <string name="event_match_result">Match result</string>
+    <string name="chart_history_error">Unable to load price history.</string>
+    <string name="chart_partial_history">Unable to load all chart lines.</string>
+    <string name="chart_no_price_history">No price history for this period.</string>
     <string name="developed_by">Developed by</string>
     <string name="about_data_source_title">Data Source</string>
     <string name="about_data_source_text">This is an unofficial application that displays publicly available data from the Polymarket platform (polymarket.com).</string>
@@ -172,6 +176,7 @@
     </plurals>
 
     <!-- Widget -->
+    <string name="widget_refresh">Refresh widget</string>
     <string name="widget_select_event">Select an event</string>
     <string name="widget_loading">Updating…</string>
     <string name="widget_updated_format">Updated %s</string>

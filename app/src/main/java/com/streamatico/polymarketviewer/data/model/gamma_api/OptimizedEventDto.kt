@@ -38,11 +38,15 @@ data class OptimizedEventDto(
     @SerialName("sortBy") override val sortBy: String? = null,
 
     @SerialName("gameId") override val gameId: Long? = null,
+    val teams: List<MatchTeamDto>? = null,
+    override val sport: SportDto? = null,
 
     override val volume: Double? = null,
 
     // Add other fields as needed (volume24hr, etc.)
 ) : BaseEventDto {
+    override val matchOutcomes by lazy { matchWinnerOutcomes(slug, teams.orEmpty(), rawMarkets) }
+
     val markets: List<OptimizedMarketDto> by lazy {
         val activeMarkets = rawMarkets.filter { it.active } // Filter only active markets
         activeMarkets
@@ -56,7 +60,7 @@ data class OptimizedEventDto(
     override val eventType: EventType by lazy {
         when {
             rawMarkets.size == 1 && rawMarkets[0].isBinaryMarket -> EventType.BinaryEvent
-            rawMarkets.size == 1 || gameId != null -> EventType.CategoricalMarket
+            rawMarkets.size == 1 || gameId != null || matchOutcomes.isNotEmpty() -> EventType.CategoricalMarket
             else -> EventType.MultiMarket
         }
     }

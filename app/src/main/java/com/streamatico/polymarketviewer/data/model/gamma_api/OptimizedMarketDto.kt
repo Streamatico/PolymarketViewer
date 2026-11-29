@@ -11,6 +11,7 @@ data class OptimizedMarketDto(
     @SerialName("slug") override val slug: String, // Used for URL
 
     @SerialName("marketType") override val marketType: String? = null,
+    @SerialName("sportsMarketType") override val sportsMarketType: String? = null,
 
     @SerialName("outcomes") override val outcomes: List<String>,
     @SerialName("outcomePrices") override val outcomePrices: List<Double>,

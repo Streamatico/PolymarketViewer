@@ -97,7 +97,7 @@ data class MarketDto(
     @Serializable(with = OffsetDateTimeSerializer::class)
     @SerialName("gameStartTime") val gameStartTime: OffsetDateTime? = null,
 
-    @SerialName("sportsMarketType") val sportsMarketType: String? = null,
+    @SerialName("sportsMarketType") override val sportsMarketType: String? = null,
     @SerialName("line") val line: Double? = null,
 
 ) : BaseMarketDto {

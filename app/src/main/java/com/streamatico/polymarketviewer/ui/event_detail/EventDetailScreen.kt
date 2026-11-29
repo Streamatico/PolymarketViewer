@@ -92,17 +92,18 @@ fun EventDetailScreen(
     val eventTokenToGroupTitleMap by viewModel.eventTokenToGroupTitleMap.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
 
-    val isChartAvailable by viewModel.isChartAvailable.collectAsState()
+    val chartState by viewModel.chartState.collectAsState()
 
     EventDetailsContent(
         uiState = uiState,
         isInWatchlist = isInWatchlist,
         onMarketClick = onNavigateToMarketDetail,
         chartModelProducer = viewModel.chartModelProducer,
-        isChartAvailable = isChartAvailable,
+        chartState = chartState,
         isRefreshing = isRefreshing,
         selectedRange = selectedTimeRange,
         onRangeSelected = viewModel::selectTimeRange,
+        onRetryChart = viewModel::retryChart,
         onRefresh = viewModel::refreshEventDetails,
         onToggleWatchlist = viewModel::toggleWatchlist,
         // Pass hierarchical comments
@@ -132,10 +133,11 @@ private fun EventDetailsContent(
     isInWatchlist: Boolean,
     onMarketClick: (String) -> Unit,
     chartModelProducer: CartesianChartModelProducer,
-    isChartAvailable: Boolean,
+    chartState: ChartHistoryState,
     isRefreshing: Boolean,
     selectedRange: TimeRange,
     onRangeSelected: (TimeRange) -> Unit,
+    onRetryChart: () -> Unit,
     onRefresh: () -> Unit,
     onToggleWatchlist: () -> Unit,
 
@@ -228,9 +230,10 @@ private fun EventDetailsContent(
                         event = uiState.event,
                         onMarketClick = onMarketClick,
                         chartModelProducer = chartModelProducer,
-                        isChartAvailable = isChartAvailable,
+                        chartState = chartState,
                         selectedRange = selectedRange,
                         onRangeSelected = onRangeSelected,
+                        onRetryChart = onRetryChart,
                         // Pass hierarchical comments
                         displayableComments = displayableComments,
                         // Pass other states/callbacks as before
@@ -271,9 +274,10 @@ private fun EventDetailsContentSuccess(
     event: EventDto,
     onMarketClick: (String) -> Unit,
     chartModelProducer: CartesianChartModelProducer,
-    isChartAvailable: Boolean,
+    chartState: ChartHistoryState,
     selectedRange: TimeRange,
     onRangeSelected: (TimeRange) -> Unit,
+    onRetryChart: () -> Unit,
     // Receive hierarchical comments
     displayableComments: List<HierarchicalComment>,
     // Receive other states/callbacks
@@ -311,14 +315,16 @@ private fun EventDetailsContentSuccess(
             EventHeader(event = event)
         }
 
-        if(isChartAvailable) {
+        if (event.markets.isNotEmpty()) {
             // Chart
             item {
                 EventChartSection(
                     chartModelProducer = chartModelProducer,
                     event = event,
                     selectedRange = selectedRange,
+                    chartState = chartState,
                     onRangeSelected = onRangeSelected,
+                    onRetryChart = onRetryChart,
                 )
                 Spacer(modifier = Modifier.height(16.dp))
             }
@@ -387,10 +393,11 @@ private fun EventDetailsContentPreviewTemplate(uiState: EventDetailUiState) {
             isInWatchlist = false,
             onMarketClick = { },
             chartModelProducer = PreviewMocks.previewChartModelProducer, // Use the mock producer
-            isChartAvailable = true,
+            chartState = ChartHistoryState.Ready,
             isRefreshing = false,
             selectedRange = TimeRange.D1,
             onRangeSelected = { },
+            onRetryChart = { },
             onRefresh = { },
             onToggleWatchlist = { },
             displayableComments = PreviewMocks.sampleHierarchicalComments,

@@ -76,9 +76,13 @@ data class EventDto(
 
     @SerialName("series") val series: List<SeriesDto>? = null,
     @SerialName("gameId") override val gameId: Long? = null,
+    val teams: List<MatchTeamDto>? = null,
+    override val sport: SportDto? = null,
 
     // Add other fields as needed (volume24hr, etc.)
 ): BaseEventDto {
+    override val matchOutcomes by lazy { matchWinnerOutcomes(slug, teams.orEmpty(), rawMarkets) }
+
     val gameStartTime: OffsetDateTime? by lazy {
         val scheduledMarkets = rawMarkets.mapNotNull(MarketDto::gameStartTime)
         // Without a game ID an undated market may refer to a different game.
@@ -111,7 +115,7 @@ data class EventDto(
     override val eventType: EventType by lazy {
         when {
             rawMarkets.size == 1 && rawMarkets[0].isBinaryMarket -> EventType.BinaryEvent
-            rawMarkets.size == 1 || gameId != null -> EventType.CategoricalMarket
+            rawMarkets.size == 1 || gameId != null || matchOutcomes.isNotEmpty() -> EventType.CategoricalMarket
             else -> EventType.MultiMarket
         }
     }

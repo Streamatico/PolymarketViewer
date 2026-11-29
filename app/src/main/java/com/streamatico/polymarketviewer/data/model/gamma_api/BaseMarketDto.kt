@@ -7,6 +7,7 @@ interface BaseMarketDto {
     val slug: String
 
     val marketType: String?
+    val sportsMarketType: String?
 
     val outcomes: List<String>
     val outcomePrices: List<Double>
