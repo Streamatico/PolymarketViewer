@@ -20,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import java.io.IOException
 
 class EventListViewModel(
     private val polymarketRepository: PolymarketRepository,
@@ -65,9 +66,6 @@ class EventListViewModel(
             } else {
                 POLYMARKET_EVENTS_SLUG_ALL
             }
-            if (isWatchlistSelected) {
-                userPreferencesRepository.watchlistIds.first()
-            }
             loadInitialTags()
             loadEventsInternal(LoadMode.INITIAL)
         }
@@ -85,16 +83,6 @@ class EventListViewModel(
                     Log.e(TAG, "Failed to load initial tags", it)
                     _areTagsLoading.value = false
                 }
-        }
-    }
-
-    private fun loadEventsInternal(mode: LoadMode) {
-        val loadContext = prepareLoad(mode) ?: return
-        if (mode.resetsList) _canLoadMore.value = false
-
-        when (val queryPlan = buildQueryPlan(loadContext)) {
-            QueryPlan.EmptyWatchlist -> handleEmptyWatchlist(loadContext)
-            is QueryPlan.Network -> launchEventsLoad(loadContext, queryPlan.querySpec)
         }
     }
 
@@ -190,9 +178,9 @@ class EventListViewModel(
         )
     }
 
-    private fun buildQueryPlan(loadContext: LoadContext): QueryPlan {
+    private suspend fun buildQueryPlan(loadContext: LoadContext): QueryPlan {
         if (loadContext.selectedTag == POLYMARKET_EVENTS_SLUG_WATCHLIST) {
-            val watchlistEventIds = watchlistIds.value.toList()
+            val watchlistEventIds = watchlistInteractor.watchlistIds.first().toList()
             if (watchlistEventIds.isEmpty()) {
                 return QueryPlan.EmptyWatchlist
             }
@@ -230,18 +218,24 @@ class EventListViewModel(
     private fun handleEmptyWatchlist(loadContext: LoadContext) {
         Log.d(TAG, "Skipping network load because watchlist is empty")
         _uiState.value = EventListUiState.Success(emptyList(), loadContext.selectedTag, loadContext.selectedSortOrder)
-        _isRefreshing.value = false
-        _isLoadingMore.value = false
         _canLoadMore.value = false
-        loadTracker.activeJob = null
     }
 
-    private fun launchEventsLoad(
-        loadContext: LoadContext,
-        querySpec: EventQuerySpec,
-    ) {
+    private fun loadEventsInternal(mode: LoadMode) {
+        val loadContext = prepareLoad(mode) ?: return
+        if (mode.resetsList) _canLoadMore.value = false
+
         loadTracker.activeJob = viewModelScope.launch {
             try {
+                val queryPlan = buildQueryPlan(loadContext)
+                if (!isLatestRequest(loadContext.requestId)) return@launch
+                val querySpec = when (queryPlan) {
+                    QueryPlan.EmptyWatchlist -> {
+                        handleEmptyWatchlist(loadContext)
+                        return@launch
+                    }
+                    is QueryPlan.Network -> queryPlan.querySpec
+                }
                 Log.d(
                     TAG,
                     "Loading events with requestId=${loadContext.requestId}, mode=${loadContext.mode.logName}, order=${loadContext.selectedSortOrder}, tag=${loadContext.selectedTag}, offset=${loadContext.offset}"
@@ -275,6 +269,8 @@ class EventListViewModel(
 
                     handleEventsFailure(loadContext, throwable)
                 }
+            } catch (e: IOException) {
+                if (isLatestRequest(loadContext.requestId)) handleEventsFailure(loadContext, e)
             } finally {
                 finishLoad(loadContext)
             }

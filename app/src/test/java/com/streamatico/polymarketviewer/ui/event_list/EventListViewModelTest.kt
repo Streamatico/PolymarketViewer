@@ -3,6 +3,7 @@ package com.streamatico.polymarketviewer.ui.event_list
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import com.streamatico.polymarketviewer.core.events.DefaultUiEventBus
 import com.streamatico.polymarketviewer.data.model.clob_api.TimeseriesPointDto
 import com.streamatico.polymarketviewer.data.model.data_api.LeaderBoardDto
 import com.streamatico.polymarketviewer.data.model.data_api.DataApiPage
@@ -21,6 +22,7 @@ import com.streamatico.polymarketviewer.data.model.gamma_api.SearchResultOptimiz
 import com.streamatico.polymarketviewer.data.model.gamma_api.TagDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.UserProfileDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.demoEventDto
+import com.streamatico.polymarketviewer.data.preferences.DefaultWatchlistInteractor
 import com.streamatico.polymarketviewer.data.preferences.UserPreferencesRepository
 import com.streamatico.polymarketviewer.data.preferences.WatchlistInteractor
 import com.streamatico.polymarketviewer.domain.repository.CommentsParentEntityId
@@ -34,9 +36,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -53,6 +57,7 @@ import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EventListViewModelTest {
@@ -78,6 +83,84 @@ class EventListViewModelTest {
         assertEquals(1, viewModel.tagsState.value.size)
         assertFalse(viewModel.areTagsLoading.value)
         assertFalse(viewModel.canLoadMore.value)
+    }
+
+    @Test
+    fun `restored watchlist loads saved events before the UI subscribes`() = runViewModelTest {
+        val match = demoEventDto(id = "1348799", title = "Ravens vs. Texans")
+        val preferences = createUserPreferencesRepository().apply {
+            toggleWatchlist(match.id)
+            setWatchlistSelected(true)
+        }
+        val repository = RecordingPolymarketRepository().apply {
+            enqueueEventsResult(successPage(listOf(match)))
+        }
+
+        val viewModel = createViewModel(
+            repository,
+            preferences,
+            DefaultWatchlistInteractor(preferences, DefaultUiEventBus()),
+        )
+        advanceUntilIdle()
+
+        val request = repository.eventRequests.single()
+        assertEquals(listOf(match.id), request.ids)
+        assertEquals(0, request.offset)
+        val state = assertInstanceOf(EventListUiState.Success::class.java, viewModel.uiState.value)
+        assertEquals(POLYMARKET_EVENTS_SLUG_WATCHLIST, state.tagSlug)
+        assertEquals(listOf(match), state.events)
+    }
+
+    @Test
+    fun `switching categories cancels a pending watchlist read`() = runViewModelTest {
+        val savedIds = MutableSharedFlow<Set<String>>()
+        val watchlist = object : WatchlistInteractor by FakeWatchlistInteractor(emptySet()) {
+            override val watchlistIds: Flow<Set<String>> = savedIds
+        }
+        val preferences = createUserPreferencesRepository().apply { setWatchlistSelected(true) }
+        val nflEvents = events("nfl", 1)
+        val repository = RecordingPolymarketRepository().apply { enqueueEventsResult(successPage(nflEvents)) }
+        val viewModel = createViewModel(repository, preferences, watchlist)
+        advanceUntilIdle()
+
+        assertEquals(EventListUiState.Loading, viewModel.uiState.value)
+        assertEquals(1, savedIds.subscriptionCount.value)
+        viewModel.selectTag("nfl")
+        advanceUntilIdle()
+
+        assertEquals(0, savedIds.subscriptionCount.value)
+        savedIds.emit(emptySet())
+        runCurrent()
+        assertEquals("nfl", repository.eventRequests.single().tagSlug)
+        val state = assertInstanceOf(EventListUiState.Success::class.java, viewModel.uiState.value)
+        assertEquals("nfl", state.tagSlug)
+        assertEquals(nflEvents, state.events)
+    }
+
+    @Test
+    fun `failed watchlist read shows an error and retry loads the saved match`() = runViewModelTest {
+        val match = demoEventDto(id = "saved", title = "Saved match")
+        val backingWatchlist = FakeWatchlistInteractor(setOf(match.id))
+        var failRead = true
+        val watchlist = object : WatchlistInteractor by backingWatchlist {
+            override val watchlistIds = backingWatchlist.watchlistIds.onStart {
+                if (failRead) throw IOException("Failed to read saved IDs")
+            }
+        }
+        val preferences = createUserPreferencesRepository().apply { setWatchlistSelected(true) }
+        val repository = RecordingPolymarketRepository().apply { enqueueEventsResult(successPage(listOf(match))) }
+        val viewModel = createViewModel(repository, preferences, watchlist)
+        advanceUntilIdle()
+
+        assertInstanceOf(EventListUiState.Error::class.java, viewModel.uiState.value)
+        assertTrue(repository.eventRequests.isEmpty())
+
+        failRead = false
+        viewModel.retryLoad()
+        advanceUntilIdle()
+        assertEquals(listOf(match.id), repository.eventRequests.single().ids)
+        val state = assertInstanceOf(EventListUiState.Success::class.java, viewModel.uiState.value)
+        assertEquals(listOf(match), state.events)
     }
 
     @Test
