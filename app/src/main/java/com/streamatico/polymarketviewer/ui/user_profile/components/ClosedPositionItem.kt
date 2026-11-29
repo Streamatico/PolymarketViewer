@@ -19,13 +19,9 @@ import com.streamatico.polymarketviewer.ui.tooling.ProfilePreviewMocks
 @Composable
 internal fun ClosedPositionItem(
     position: UserClosedPositionDto,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
-    val cost = position.totalBought * position.avgPrice // 302.40$
-    val profit      = position.realizedPnl // 154.23$
-    val finalValue  = cost + profit // 456.63$
-    val roiPercent  = profit / cost // 0.51 (51%)
-
+    val profit = position.realizedPnl
     val isWin = profit >= 0
 
     PositionItemScaffold(
@@ -49,22 +45,22 @@ internal fun ClosedPositionItem(
                     R.string.closed_position_summary_format,
                     UiFormatter.formatPositionSize(position.totalBought) ?: "0",
                     position.outcome,
-                    priceCentsText
+                    priceCentsText,
                 ),
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
 
         dateFooterText = stringResource(
             R.string.position_closed_on_format,
-            UiFormatter.formatDateOnly(position.timestamp)
+            UiFormatter.formatDateOnly(position.timestamp),
         ),
-        positionValue = finalValue,
+        valueHeading = stringResource(R.string.position_realized_pnl),
         pnl = profit,
-        percentPnl = roiPercent,
+        percentPnl = position.percentRealizedPnl,
 
-        onClick = onClick
+        onClick = onClick,
     )
 }
 
@@ -75,6 +71,5 @@ internal fun ClosedPositionItem(
 private fun ClosedPositionItemPreview() {
     ClosedPositionItem(
         position = ProfilePreviewMocks.closedPositionsSample.first(),
-        onClick = {}
-    )
+    ) {}
 }

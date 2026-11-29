@@ -19,7 +19,7 @@ import com.streamatico.polymarketviewer.ui.tooling.ProfilePreviewMocks
 @Composable
 internal fun PositionItem(
     position: UserPositionDto,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     PositionItemScaffold(
         icon = position.icon,
@@ -38,25 +38,27 @@ internal fun PositionItem(
             Text(
                 text = stringResource(
                     R.string.position_shares_at_format,
-                    UiFormatter.formatPositionSize(position.size) ?: "0"
+                    UiFormatter.formatPositionSize(position.size) ?: "—",
                 ),
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             // Price (e.g. "57c")
             Text(
-                text = " ${UiFormatter.formatPriceCents(position.price)}",
+                text = " ${position.avgPrice?.let(UiFormatter::formatPriceCents) ?: "—"}",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
-        dateFooterText = position.endDate?.let { stringResource(R.string.position_ends_on_format, it) },
-        positionValue = position.value,
-        pnl = position.pnl,
+        dateFooterText = position.endDate?.takeUnless { it.isBlank() || (it == "1970-01-01") }?.let {
+            stringResource(R.string.position_ends_on_format, it)
+        },
+        valueHeading = position.currentValue?.let(UiFormatter::formatCurrency) ?: "—",
+        pnl = position.cashPnl,
         percentPnl = position.percentPnl,
 
-        onClick = onClick
+        onClick = onClick,
     )
 }
 
@@ -67,6 +69,5 @@ internal fun PositionItem(
 private fun PositionItemPreview() {
     PositionItem(
         position = ProfilePreviewMocks.positionsSample.first(),
-        onClick = {}
-    )
+    ) {}
 }

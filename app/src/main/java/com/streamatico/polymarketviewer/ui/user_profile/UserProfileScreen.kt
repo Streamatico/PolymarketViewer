@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,7 +47,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamatico.polymarketviewer.R
+import com.streamatico.polymarketviewer.data.model.data_api.DataApiPage
+import com.streamatico.polymarketviewer.data.model.data_api.DataApiPagination
 import com.streamatico.polymarketviewer.data.model.data_api.UserActivityDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserClosedPositionDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserPositionDto
@@ -57,6 +58,7 @@ import com.streamatico.polymarketviewer.data.model.gamma_api.UserProfileDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.getDisplayName
 import com.streamatico.polymarketviewer.ui.shared.PaginatedDataLoader
 import com.streamatico.polymarketviewer.ui.shared.PaginatedList
+import com.streamatico.polymarketviewer.ui.shared.UiError
 import com.streamatico.polymarketviewer.ui.shared.UiFormatter
 import com.streamatico.polymarketviewer.ui.shared.components.ErrorBox
 import com.streamatico.polymarketviewer.ui.shared.components.MyScaffold
@@ -71,11 +73,11 @@ import com.streamatico.polymarketviewer.ui.user_profile.components.UserActivityI
 fun UserProfileScreen(
     viewModel: UserProfileViewModel,
     onEventClick: (eventSlug: String) -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
 ) {
-    val profileState by viewModel.profileState.collectAsState()
-    val totalPositionsValue by viewModel.totalPositionsValue.collectAsState()
-    val userTraded by viewModel.userTraded.collectAsState()
+    val profileState by viewModel.profileState.collectAsStateWithLifecycle()
+    val totalPositionsValue by viewModel.totalPositionsValue.collectAsStateWithLifecycle()
+    val userTraded by viewModel.userTraded.collectAsStateWithLifecycle()
 
     UserProfileScaffold(
         profileState = profileState,
@@ -92,7 +94,6 @@ fun UserProfileScreen(
 }
 
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UserProfileScaffold(
     profileState: UserProfileState,
@@ -147,9 +148,9 @@ private fun UserProfileScaffold(
                         onEventClick = onEventClick,
                     )
                 }
-                is UserProfileState.Error -> {
+                UserProfileState.Error -> {
                     ErrorBox(
-                        error = profileState.error,
+                        error = UiError(title = stringResource(R.string.profile_load_error)),
                         onRetry = onRetryLoadProfile,
                         modifier = Modifier.align(Alignment.Center)
                     )
@@ -296,7 +297,7 @@ private fun UserProfileHeader(
                     else "—"
                 }
             )
-            StatItem(label = stringResource(R.string.user_profile_predictions), value = userTraded?.toString() ?: "—")
+            StatItem(label = stringResource(R.string.user_profile_markets_traded), value = userTraded?.toString() ?: "—")
         }
     }
 }
@@ -349,7 +350,8 @@ private fun PositionsTab(
 
         if (showActive) {
             PaginatedListContent(
-                paginatedList = activePositions
+                paginatedList = activePositions,
+                errorMessage = stringResource(R.string.profile_active_positions_error),
             ) { position ->
                 PositionItem(
                     position = position,
@@ -358,7 +360,8 @@ private fun PositionsTab(
             }
         } else {
             PaginatedListContent(
-                paginatedList = closedPositions
+                paginatedList = closedPositions,
+                errorMessage = stringResource(R.string.profile_closed_positions_error),
             ) { position ->
                 ClosedPositionItem(
                     position = position,
@@ -401,7 +404,8 @@ private fun ActivityTab(
             .padding(horizontal = 16.dp, vertical = 16.dp)
     ) {
         PaginatedListContent(
-            paginatedList = activityList
+            paginatedList = activityList,
+            errorMessage = stringResource(R.string.profile_activity_error),
         ) { item ->
             UserActivityItem(
                 userActivity = item,
@@ -459,6 +463,9 @@ private fun UserProfileMoreActions(profileWallet: String) {
 @Composable
 fun UserProfileScreenPreview() {
     val coroutineScope = rememberCoroutineScope()
+    fun <T> previewList(items: List<T>): PaginatedList<T> = PaginatedList(
+        PaginatedDataLoader(coroutineScope, { Result.success(DataApiPage(items, DataApiPagination())) }),
+    )
 
     UserProfileScaffold(
         profileState = UserProfileState.Success(ProfilePreviewMocks.profileSample),
@@ -467,14 +474,8 @@ fun UserProfileScreenPreview() {
         onNavigateBack = {},
         onRetryLoadProfile = {},
         onEventClick = {},
-        activePositions = PaginatedList(
-            PaginatedDataLoader(coroutineScope, {Result.success(ProfilePreviewMocks.positionsSample)})
-        ),
-        closedPositions = PaginatedList(
-            PaginatedDataLoader(coroutineScope, {Result.success(emptyList())})
-        ),
-        activities = PaginatedList(
-            PaginatedDataLoader(coroutineScope, {Result.success(emptyList())})
-        ),
+        activePositions = previewList(ProfilePreviewMocks.positionsSample),
+        closedPositions = previewList(emptyList()),
+        activities = previewList(emptyList()),
     )
 }

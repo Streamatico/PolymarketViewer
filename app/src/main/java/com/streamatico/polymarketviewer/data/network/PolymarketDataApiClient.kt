@@ -1,71 +1,69 @@
 package com.streamatico.polymarketviewer.data.network
 
-import com.streamatico.polymarketviewer.data.model.data_api.UserActivityDto
+import com.streamatico.polymarketviewer.data.model.data_api.DataApiError
+import com.streamatico.polymarketviewer.data.model.data_api.DataApiPage
+import com.streamatico.polymarketviewer.data.model.data_api.DataApiResponse
+import com.streamatico.polymarketviewer.data.model.data_api.InvalidPageCursorException
 import com.streamatico.polymarketviewer.data.model.data_api.LeaderBoardDto
+import com.streamatico.polymarketviewer.data.model.data_api.UserActivityDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserClosedPositionDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserPositionDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserTotalPositionValueDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserTradedDto
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.ClientRequestException
+import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
-import io.ktor.http.parametersOf
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode
+import kotlinx.serialization.SerializationException
 
-
-
-// Class to handle API calls to Polymarket Gamma API using Ktor
 class PolymarketDataApiClient(
-    private val client: HttpClient
+    private val client: HttpClient,
 ) {
-    suspend fun getPositions(
+    suspend fun getPositions(address: String, limit: Int, cursor: String?): DataApiPage<UserPositionDto> =
+        page("v2/positions", address, limit, cursor, status = "OPEN")
+
+    suspend fun getClosedPositions(address: String, limit: Int, cursor: String?): DataApiPage<UserClosedPositionDto> =
+        page("v2/positions", address, limit, cursor, status = "CLOSED")
+
+    suspend fun getActivity(address: String, limit: Int, cursor: String?): DataApiPage<UserActivityDto> =
+        page("v2/activity", address, limit, cursor)
+
+    private suspend inline fun <reified T> page(
+        path: String,
         address: String,
-        limit: Int = 20,
-        offset: Int = 0,
-        sortBy: String? = null,
-        sortDirection: String? = null,
-        sizeThreshold: Double? = null,
-    ): List<UserPositionDto> {
-        return client.get("positions") {
+        limit: Int,
+        cursor: String?,
+        status: String? = null,
+    ): DataApiPage<T> = try {
+        client.get(path) {
+            expectSuccess = true
             parameter("user", address)
+            parameter("status", status)
             parameter("limit", limit)
-            parameter("offset", offset)
-            parameter("sortBy", sortBy)
-            parameter("sortDirection", sortDirection)
-            parameter("sizeThreshold", sizeThreshold)
+            parameter("cursor", cursor)
         }.body()
-    }
-
-    suspend fun getClosedPositions(
-        address: String,
-        limit: Int = 20,
-        offset: Int = 0,
-        sortBy: String? = null,
-        sortDirection: String? = null
-    ): List<UserClosedPositionDto> {
-        return client.get("closed-positions") {
-            parameter("user", address)
-            parameter("limit", limit)
-            parameter("offset", offset)
-            parameter("sortBy", sortBy)
-            parameter("sortDirection", sortDirection)
-        }.body()
-    }
-
-
-    // Get total value of a user's positions
-    // Ref: https://docs.polymarket.com/api-reference/core/get-total-value-of-a-users-positions
-    suspend fun getTotalPositionsValue(
-        user: String, // User Profile Address (0x-prefixed, 40 hex chars)
-        markets: List<String>? = null
-    ): List<UserTotalPositionValueDto> {
-        return client.get("value") {
-            parameter("user", user)
-            if(markets != null) {
-                parametersOf("market", markets)
+    } catch (e: ClientRequestException) {
+        if ((cursor != null) && (e.response.status == HttpStatusCode.BadRequest)) {
+            val apiError = try {
+                polymarketJson.decodeFromString<DataApiError>(e.response.bodyAsText())
+            } catch (_: SerializationException) {
+                null
             }
-        }.body()
+            if (apiError?.isInvalidCursor == true) throw InvalidPageCursorException(e)
+        }
+        throw e
     }
+
+    suspend fun getTotalPositionsValue(user: String, markets: List<String>?): UserTotalPositionValueDto =
+        client.get("v2/value") {
+            expectSuccess = true
+            parameter("user", user)
+            parameter("condition", markets?.takeIf { it.isNotEmpty() }?.joinToString(","))
+        }.body<DataApiResponse<UserTotalPositionValueDto>>().data
 
     // Get aggregated builder leaderboard
     // Returns aggregated builder rankings with one entry per builder showing total for the specified time period. Supports pagination.
@@ -88,26 +86,9 @@ class PolymarketDataApiClient(
         }.body()
     }
 
-    // Get total markets a user has traded
-    // Ref: https://docs.polymarket.com/api-reference/misc/get-total-markets-a-user-has-traded
-    suspend fun getUserTraded(
-        user: String, // User Profile Address (0x-prefixed, 40 hex chars)
-    ): UserTradedDto {
-        return client.get("traded") {
+    suspend fun getUserTraded(user: String): UserTradedDto? =
+        client.get("v2/user-stats") {
+            expectSuccess = true
             parameter("user", user)
-        }.body()
-    }
-
-    suspend fun getActivity(
-        address: String,
-        limit: Int = 20,
-        offset: Int = 0
-    ): List<UserActivityDto> {
-        // Assuming the endpoint structure based on typical Polymarket API patterns
-        return client.get("activity") {
-            parameter("user", address)
-            parameter("limit", limit)
-            parameter("offset", offset)
-        }.body()
-    }
+        }.body<DataApiResponse<UserTradedDto?>>().data
 }

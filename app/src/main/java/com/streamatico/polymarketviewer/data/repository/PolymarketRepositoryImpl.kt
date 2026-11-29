@@ -1,5 +1,6 @@
 package com.streamatico.polymarketviewer.data.repository
 
+import com.streamatico.polymarketviewer.data.model.data_api.DataApiPage
 import com.streamatico.polymarketviewer.data.model.data_api.UserActivityDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.CommentDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.EventDto
@@ -209,8 +210,8 @@ class PolymarketRepositoryImpl(
     override suspend fun getPositions(
         userAddress: String,
         limit: Int,
-        offset: Int
-    ): Result<List<UserPositionDto>> {
+        cursor: String?
+    ): Result<DataApiPage<UserPositionDto>> {
         if(userAddress.isBlank()) {
             return Result.failure(IllegalArgumentException("User address is blank"))
         }
@@ -219,10 +220,7 @@ class PolymarketRepositoryImpl(
             dataApiClient.getPositions(
                 address = userAddress,
                 limit = limit,
-                offset = offset,
-                sortBy = "CURRENT",
-                sortDirection = "DESC",
-                sizeThreshold = 0.1
+                cursor = cursor,
             )
         }
     }
@@ -230,15 +228,13 @@ class PolymarketRepositoryImpl(
     override suspend fun getClosedPositions(
         userAddress: String,
         limit: Int,
-        offset: Int
-    ): Result<List<UserClosedPositionDto>> {
+        cursor: String?
+    ): Result<DataApiPage<UserClosedPositionDto>> {
         return safeApiCall {
             dataApiClient.getClosedPositions(
                 address = userAddress,
                 limit = limit,
-                offset = offset,
-                sortBy = "realizedpnl",
-                sortDirection = "DESC"
+                cursor = cursor,
             )
         }
     }
@@ -246,7 +242,7 @@ class PolymarketRepositoryImpl(
     override suspend fun getTotalPositionsValue(
         userAddress: String,
         markets: List<String>?
-    ): Result<List<UserTotalPositionValueDto>> {
+    ): Result<UserTotalPositionValueDto> {
         if(userAddress.isBlank()) {
             return Result.failure(IllegalArgumentException("User address is blank"))
         }
@@ -284,7 +280,7 @@ class PolymarketRepositoryImpl(
 
     override suspend fun getUserTraded(
         userAddress: String,
-    ): Result<UserTradedDto> {
+    ): Result<UserTradedDto?> {
         if(userAddress.isBlank()) {
             return Result.failure(IllegalArgumentException("User address is blank"))
         }
@@ -299,8 +295,8 @@ class PolymarketRepositoryImpl(
     override suspend fun getActivity(
         userAddress: String,
         limit: Int,
-        offset: Int
-    ): Result<List<UserActivityDto>> {
+        cursor: String?
+    ): Result<DataApiPage<UserActivityDto>> {
         if(userAddress.isBlank()) {
             return Result.failure(IllegalArgumentException("User address is blank"))
         }
@@ -309,7 +305,7 @@ class PolymarketRepositoryImpl(
             dataApiClient.getActivity(
                 address = userAddress,
                 limit = limit,
-                offset = offset
+                cursor = cursor,
             )
         }
     }

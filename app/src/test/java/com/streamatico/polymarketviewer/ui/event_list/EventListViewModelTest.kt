@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import com.streamatico.polymarketviewer.data.model.clob_api.TimeseriesPointDto
 import com.streamatico.polymarketviewer.data.model.data_api.LeaderBoardDto
+import com.streamatico.polymarketviewer.data.model.data_api.DataApiPage
 import com.streamatico.polymarketviewer.data.model.data_api.UserActivityDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserClosedPositionDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserPositionDto
@@ -433,29 +434,29 @@ private class RecordingPolymarketRepository : PolymarketRepository {
     override suspend fun getPositions(
         userAddress: String,
         limit: Int,
-        offset: Int,
-    ): Result<List<UserPositionDto>> = unsupported()
+        cursor: String?,
+    ): Result<DataApiPage<UserPositionDto>> = unsupported()
 
     override suspend fun getClosedPositions(
         userAddress: String,
         limit: Int,
-        offset: Int,
-    ): Result<List<UserClosedPositionDto>> = unsupported()
+        cursor: String?,
+    ): Result<DataApiPage<UserClosedPositionDto>> = unsupported()
 
     override suspend fun getTotalPositionsValue(
         userAddress: String,
         markets: List<String>?,
-    ): Result<List<UserTotalPositionValueDto>> = unsupported()
+    ): Result<UserTotalPositionValueDto> = unsupported()
 
     override suspend fun getUserLeaderBoard(userAddress: String): Result<LeaderBoardDto?> = unsupported()
 
-    override suspend fun getUserTraded(userAddress: String): Result<UserTradedDto> = unsupported()
+    override suspend fun getUserTraded(userAddress: String): Result<UserTradedDto?> = unsupported()
 
     override suspend fun getActivity(
         userAddress: String,
         limit: Int,
-        offset: Int,
-    ): Result<List<UserActivityDto>> = unsupported()
+        cursor: String?,
+    ): Result<DataApiPage<UserActivityDto>> = unsupported()
 
     private fun <T> unsupported(): Result<T> {
         return Result.failure(UnsupportedOperationException("Unused repository call in test"))

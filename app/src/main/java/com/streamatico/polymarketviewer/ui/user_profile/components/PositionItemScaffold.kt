@@ -29,6 +29,7 @@ import coil3.compose.AsyncImage
 import com.streamatico.polymarketviewer.R
 import com.streamatico.polymarketviewer.ui.shared.UiFormatter
 import com.streamatico.polymarketviewer.ui.theme.ExtendedTheme
+import java.text.NumberFormat
 
 @Composable
 internal fun PositionItemScaffold(
@@ -38,11 +39,11 @@ internal fun PositionItemScaffold(
     positionContent: @Composable FlowRowScope.() -> Unit,
     dateFooterText: String?,
 
-    positionValue: Double,
+    valueHeading: String,
     pnl: Double?,
     percentPnl: Double?,
 
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     val isWin = (pnl ?: 0.0) >= 0
     val pnlColor = if (isWin) ExtendedTheme.colors.onTrendUpContainer else ExtendedTheme.colors.onTrendDownContainer
@@ -50,7 +51,7 @@ internal fun PositionItemScaffold(
     PositionCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick),
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
             // Header: Image + Title
@@ -62,7 +63,7 @@ internal fun PositionItemScaffold(
                         modifier = Modifier
                             .size(46.dp)
                             .clip(MaterialTheme.shapes.small),
-                        contentScale = ContentScale.Crop
+                        contentScale = ContentScale.Crop,
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                 }
@@ -79,14 +80,14 @@ internal fun PositionItemScaffold(
 
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                modifier = Modifier.padding(vertical = 8.dp)
+                modifier = Modifier.padding(vertical = 8.dp),
             )
 
             // Content Grid
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Left: Outcome Badge + Shares
                 Column(
@@ -98,11 +99,11 @@ internal fun PositionItemScaffold(
                         content = positionContent,
                     )
 
-                    if(dateFooterText != null) {
+                    dateFooterText?.let {
                         Text(
-                            text = dateFooterText,
+                            text = it,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -112,24 +113,27 @@ internal fun PositionItemScaffold(
                 // Right: Value + PnL
                 Column(
                     horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = UiFormatter.formatCurrency(positionValue),
+                        text = valueHeading,
                         style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
                     )
 
                     if (pnl != null) {
                         val sign = if (pnl >= 0) "+" else ""
-                        val pnlText = "${sign}${UiFormatter.formatCurrency(pnl)}"
-                        val percentText = percentPnl?.let { " (${it.toInt()}%)" } ?: ""
+                        val pnlText = "$sign${UiFormatter.formatCurrency(pnl)}"
+                        val percentText = percentPnl?.let {
+                            val formatter = NumberFormat.getPercentInstance().apply { maximumFractionDigits = 2 }
+                            " (${formatter.format(it / 100)})"
+                        }.orEmpty()
 
                         Text(
                             text = pnlText + percentText,
                             textAlign = TextAlign.End,
                             style = MaterialTheme.typography.bodySmall,
-                            color = pnlColor
+                            color = pnlColor,
                         )
                     }
                 }
@@ -151,10 +155,9 @@ private fun PositionItemPreview() {
         },
 
         dateFooterText = "Footer with date",
-        positionValue = 12345.67,
+        valueHeading = UiFormatter.formatCurrency(12345.67),
         pnl = 123.45,
         percentPnl = 12345.678,
 
-        onClick = {}
-    )
+    ) {}
 }

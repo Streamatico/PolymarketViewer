@@ -59,8 +59,11 @@ internal object UiFormatter {
     }
 
     fun formatPriceCents(price: Double): String {
-        val priceCents = (price * 100).toInt()
-        return "${priceCents}¢"
+        val cents = NumberFormat.getNumberInstance().apply {
+            maximumFractionDigits = 1
+            roundingMode = RoundingMode.HALF_UP
+        }.format(price * 100)
+        return "${cents}¢"
     }
 
     private fun internalFormatPositionSize(number: BigDecimal): String {

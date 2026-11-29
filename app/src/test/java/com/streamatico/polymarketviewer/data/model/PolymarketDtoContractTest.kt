@@ -1,7 +1,13 @@
 package com.streamatico.polymarketviewer.data.model
 
 import com.streamatico.polymarketviewer.data.model.clob_api.SeriesDto
+import com.streamatico.polymarketviewer.data.model.data_api.DataApiPage
+import com.streamatico.polymarketviewer.data.model.data_api.DataApiResponse
+import com.streamatico.polymarketviewer.data.model.data_api.UserActivityDto
+import com.streamatico.polymarketviewer.data.model.data_api.UserClosedPositionDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserPositionDto
+import com.streamatico.polymarketviewer.data.model.data_api.UserTotalPositionValueDto
+import com.streamatico.polymarketviewer.data.model.data_api.UserTradedDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.BaseEventDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.BaseMarketDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.CommentCreatorProfileDto
@@ -242,18 +248,64 @@ class PolymarketDtoContractTest {
     }
 
     @Test
+    fun `profile pages preserve v2 amounts percentages event links and continuation`() {
+        val active = polymarketJson.decodeFromString<DataApiPage<UserPositionDto>>(
+            """{"data":[{"event_slug":"fed","current_size":100,"avg_price":0.95,"current_value":94.5,
+                "unrealized_pnl":-0.5,"percent_pnl":-0.5262}],"pagination":{"next_cursor":"next"}}"""
+        )
+        val position = active.data.single()
+        assertEquals("next", active.pagination.nextCursor)
+        assertEquals("fed", position.eventSlug)
+        assertEquals(100.0, position.size)
+        assertEquals(0.95, position.avgPrice)
+        assertEquals(94.5, position.currentValue)
+        assertEquals(-0.5, position.cashPnl)
+        assertEquals(-0.5262, position.percentPnl)
+
+        val closed = polymarketJson.decodeFromString<DataApiPage<UserClosedPositionDto>>(
+            """{"data":[{"event_slug":"nba","outcome":"Nuggets","current_size":0,"total_size":100,
+                "avg_price":0.5,"realized_pnl":20,"percent_realized_pnl":40,"last_event_at":1795240486}],
+                "pagination":{"next_cursor":null}}"""
+        ).data.single()
+        assertEquals(100.0, closed.totalBought)
+        assertEquals(40.0, closed.percentRealizedPnl)
+        assertEquals(1795240486L, closed.timestamp.toEpochSecond())
+
+        val trade = polymarketJson.decodeFromString<DataApiPage<UserActivityDto>>(
+            """{"data":[{"token_id":"1","title":"Winner?","event_slug":"election","outcome":"No",
+                "type":"TRADE","side":"BUY","price":0.73,"size":80.31,"usdc_size":59.41775,
+                "timestamp":1795935324}],"pagination":{}}"""
+        ).data.single()
+        assertEquals("election", trade.eventSlug)
+        assertEquals(59.41775, trade.value)
+    }
+
+    @Test
+    fun `profile header distinguishes unknown statistics from a zero portfolio`() {
+        val value = polymarketJson.decodeFromString<DataApiResponse<UserTotalPositionValueDto>>(
+            """{"data":{"proxy_wallet":"0x123","value":0}}"""
+        )
+        val stats = polymarketJson.decodeFromString<DataApiResponse<UserTradedDto?>>(
+            """{"data":{"proxy_wallet":"0x123","trades":156,"all_time_pnl":{"trade_count":364}}}"""
+        )
+        assertEquals(0.0, value.data.value)
+        assertEquals(156, stats.data?.traded)
+        assertNull(polymarketJson.decodeFromString<DataApiResponse<UserTradedDto?>>("""{"data":null}""").data)
+    }
+
+    @Test
     fun `position does not require event id to retain navigation and value`() {
         val position = polymarketJson.decodeFromString<UserPositionDto>(
-            """{"eventSlug":"ai-safety-bill","currentValue":123.45}"""
+            """{"event_slug":"ai-safety-bill","current_value":123.45}"""
         )
         val nullId = polymarketJson.decodeFromString<UserPositionDto>(
-            """{"eventId":null,"eventSlug":"ai-safety-bill","currentValue":123.45}"""
+            """{"event_id":null,"event_slug":"ai-safety-bill","current_value":123.45}"""
         )
 
         assertNull(position.eventId)
         assertNull(nullId.eventId)
         assertEquals("ai-safety-bill", position.eventSlug)
-        assertEquals(123.45, position.value)
+        assertEquals(123.45, position.currentValue)
     }
 
     @Test

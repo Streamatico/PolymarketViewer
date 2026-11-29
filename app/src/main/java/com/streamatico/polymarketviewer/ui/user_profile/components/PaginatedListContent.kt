@@ -17,36 +17,36 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.streamatico.polymarketviewer.R
 import com.streamatico.polymarketviewer.ui.shared.PaginatedList
+import com.streamatico.polymarketviewer.ui.shared.UiError
 import com.streamatico.polymarketviewer.ui.shared.components.ErrorBox
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filterNotNull
 
 @Composable
 internal fun <T> PaginatedListContent(
     paginatedList: PaginatedList<T>,
-    itemContent: @Composable (T) -> Unit
+    errorMessage: String,
+    itemContent: @Composable (T) -> Unit,
 ) {
-    val state by paginatedList.state.collectAsState()
+    val state by paginatedList.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
 
     // Handle empty list states (Error, Loading, or No Items)
     if (state.items.isEmpty()) {
-        val error = state.error
-        if (error != null) {
+        if (state.hasError) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 ErrorBox(
-                    error = error,
-                    onRetry = paginatedList::refresh
+                    error = UiError(title = errorMessage),
+                    onRetry = paginatedList::loadMore,
                 )
             }
             return
@@ -83,15 +83,14 @@ internal fun <T> PaginatedListContent(
             }
         }
 
-        val error = state.error
-        if (error != null) {
+        if (state.hasError) {
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = error.fullMessage,
+                        text = errorMessage,
                         color = MaterialTheme.colorScheme.error
                     )
                     Button(onClick = paginatedList::loadMore) { Text(stringResource(R.string.action_retry)) }
@@ -103,7 +102,7 @@ internal fun <T> PaginatedListContent(
     InfiniteListHandler(
         listState = listState,
         onLoadMore = paginatedList::loadMore,
-        canLoadMore = state.canLoadMore && state.error == null,
+        canLoadMore = state.canLoadMore && !state.hasError,
         isLoading = state.isLoading
     )
 }
@@ -118,8 +117,7 @@ private fun InfiniteListHandler(
 ) {
     LaunchedEffect(listState, canLoadMore, isLoading) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
-            .filter { it != null }
-            .map { it!! }
+            .filterNotNull()
             .distinctUntilChanged()
             .collect { lastVisibleItemIndex ->
                 val totalItems = listState.layoutInfo.totalItemsCount

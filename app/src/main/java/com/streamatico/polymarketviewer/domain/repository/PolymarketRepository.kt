@@ -1,5 +1,6 @@
 package com.streamatico.polymarketviewer.domain.repository
 
+import com.streamatico.polymarketviewer.data.model.data_api.DataApiPage
 import com.streamatico.polymarketviewer.data.model.data_api.UserActivityDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.CommentDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.EventDto
@@ -101,19 +102,19 @@ interface PolymarketRepository {
     suspend fun getPositions(
         userAddress: String,
         limit: Int = 10,
-        offset: Int = 0
-    ): Result<List<UserPositionDto>>
+        cursor: String? = null
+    ): Result<DataApiPage<UserPositionDto>>
 
     suspend fun getClosedPositions(
         userAddress: String,
         limit: Int = 10,
-        offset: Int = 0
-    ): Result<List<UserClosedPositionDto>>
+        cursor: String? = null
+    ): Result<DataApiPage<UserClosedPositionDto>>
 
     suspend fun getTotalPositionsValue(
         userAddress: String,
         markets: List<String>? = null
-    ): Result<List<UserTotalPositionValueDto>>
+    ): Result<UserTotalPositionValueDto>
 
     suspend fun getUserLeaderBoard(
         userAddress: String,
@@ -121,13 +122,13 @@ interface PolymarketRepository {
 
     suspend fun getUserTraded(
         userAddress: String,
-    ): Result<UserTradedDto>
+    ): Result<UserTradedDto?>
 
     suspend fun getActivity(
         userAddress: String,
         limit: Int = 20,
-        offset: Int = 0
-    ): Result<List<UserActivityDto>>
+        cursor: String? = null
+    ): Result<DataApiPage<UserActivityDto>>
 }
 
 data class CommentsParentEntityId(

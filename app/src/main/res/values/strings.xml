@@ -27,6 +27,9 @@
     <string name="action_install">Install</string>
     <string name="action_cancel">Cancel</string>
 
+    <string name="activity_title_maker_rebate">Maker rebate</string>
+    <string name="activity_title_taker_rebate">Taker rebate</string>
+    <string name="activity_title_referral_reward">Referral reward</string>
     <string name="activity_title_yield">Rewards</string>
     <string name="activity_title_reward">Rewards distributed for epoch</string>
     <string name="activity_shares_format">%1$s shares</string>
@@ -52,16 +55,21 @@
     <string name="open_github">Open GitHub repository</string>
     <string name="send_email">Send email</string>
 
+    <string name="profile_load_error">Couldn’t load this profile.</string>
+    <string name="profile_active_positions_error">Couldn’t load active positions.</string>
+    <string name="profile_closed_positions_error">Couldn’t load closed positions.</string>
+    <string name="profile_activity_error">Couldn’t load activity.</string>
     <string name="user_profile_title">User profile</string>
     <string name="user_profile_tab_positions">Positions</string>
     <string name="user_profile_tab_activity">Activity</string>
     <string name="user_profile_avatar_content_description">%1$s\'s avatar</string>
     <string name="user_profile_joined_format">Joined %1$s</string>
     <string name="user_profile_positions_value">Positions Value</string>
-    <string name="user_profile_predictions">Predictions</string>
+    <string name="user_profile_markets_traded">Markets Traded</string>
     <string name="user_profile_filter_active">Active</string>
     <string name="user_profile_filter_closed">Closed</string>
     <string name="user_profile_unknown_market">Unknown Market</string>
+    <string name="position_realized_pnl">Realized P&amp;L</string>
     <string name="position_won">Won</string>
     <string name="position_lost">Lost</string>
     <string name="position_shares_at_format">%1$s shares at</string>
