@@ -1,0 +1,3 @@
+- Restored price history charts after Polymarket retired its previous API
+- Short events show more detail, and a single available price appears as a dot
+- Charts show the final settlement price for resolved markets when available
