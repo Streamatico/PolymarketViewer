@@ -82,7 +82,7 @@ class MarketDescriptionTest {
     private fun layoutOf(description: String): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(description).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
-            getLayout(results)
+            assertTrue(getLayout(results))
         }
         return results.single()
     }

@@ -35,8 +35,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -322,17 +322,21 @@ class PolymarketDtoContractTest {
 
     @Test
     fun `missing identity and malformed prices still fail instead of inventing data`() {
-        assertThrows(SerializationException::class.java) {
+        assertDecodingFails {
             polymarketJson.decodeFromString<SeriesDto>("""{"recurrence":"monthly"}""")
         }
-        assertThrows(SerializationException::class.java) {
+        assertDecodingFails {
             polymarketJson.decodeFromJsonElement<MarketDto>(JsonObject(marketPayload - "id"))
         }
-        assertThrows(SerializationException::class.java) {
+        assertDecodingFails {
             polymarketJson.decodeFromJsonElement<MarketDto>(
                 JsonObject(marketPayload + ("bestBid" to JsonPrimitive("invalid")))
             )
         }
+    }
+
+    private fun assertDecodingFails(decode: () -> Any) {
+        assertInstanceOf(SerializationException::class.java, runCatching(decode).exceptionOrNull())
     }
 
     private fun categoricalMarketPayload(

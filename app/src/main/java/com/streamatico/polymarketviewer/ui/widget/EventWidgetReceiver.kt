@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -22,9 +23,13 @@ internal class EventWidgetReceiver : GlanceAppWidgetReceiver() {
         } else
             if (intent.action == AppWidgetManager.ACTION_APPWIDGET_OPTIONS_CHANGED) {
                 CoroutineScope(Dispatchers.IO).launch {
-                    runCatching {
+                    try {
                         EventWidget().updateAll(context.applicationContext)
                         EventWidgetUpdater.enqueueImmediate(context.applicationContext)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to refresh widgets after an options change", e)
                     }
                 }
             } else if (intent.action == ACTION_PIN_WIDGET) {
