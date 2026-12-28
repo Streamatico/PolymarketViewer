@@ -11,7 +11,7 @@ import com.streamatico.polymarketviewer.data.model.data_api.UserPositionDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.SearchResultDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.SearchResultOptimizedDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.TagDto
-import com.streamatico.polymarketviewer.data.model.clob_api.TimeseriesPointDto
+import com.streamatico.polymarketviewer.data.model.data_api.TimeseriesPointDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserClosedPositionDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserTotalPositionValueDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.UserProfileDto
@@ -55,14 +55,12 @@ interface PolymarketRepository {
     suspend fun getTags(): Result<List<TagDto>>
 
     /**
-     * Gets timeseries data for a market.
+     * Gets the complete price history for one outcome and interval, oldest first.
      */
     suspend fun getMarketTimeseries(
         marketTokenId: String,
         interval: String,
-        resolutionInMinutes: Int?,
-        startTimestamp: Long? = null,
-        endTimestamp: Long? = null
+        bucketSeconds: Long,
     ): Result<List<TimeseriesPointDto>>
 
     /**

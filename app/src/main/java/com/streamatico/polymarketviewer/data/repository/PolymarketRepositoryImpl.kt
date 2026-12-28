@@ -11,12 +11,11 @@ import com.streamatico.polymarketviewer.data.model.data_api.UserPositionDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.SearchResultDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.SearchResultOptimizedDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.TagDto
-import com.streamatico.polymarketviewer.data.model.clob_api.TimeseriesPointDto
+import com.streamatico.polymarketviewer.data.model.data_api.TimeseriesPointDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserClosedPositionDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserTotalPositionValueDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.UserProfileDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserTradedDto
-import com.streamatico.polymarketviewer.data.network.PolymarketClobApiClient
 import com.streamatico.polymarketviewer.data.network.PolymarketDataApiClient
 import com.streamatico.polymarketviewer.data.network.PolymarketGammaApiClient
 import com.streamatico.polymarketviewer.domain.repository.CommentsParentEntityId
@@ -30,7 +29,6 @@ import io.ktor.client.plugins.ServerResponseException
 
 class PolymarketRepositoryImpl(
     private val gammaApiClient: PolymarketGammaApiClient,
-    private val clobApiClient: PolymarketClobApiClient,
     private val dataApiClient: PolymarketDataApiClient,
 ) : PolymarketRepository {
 
@@ -112,23 +110,25 @@ class PolymarketRepositoryImpl(
     override suspend fun getMarketTimeseries(
         marketTokenId: String,
         interval: String,
-        resolutionInMinutes: Int?,
-        startTimestamp: Long?,
-        endTimestamp: Long?
+        bucketSeconds: Long,
     ): Result<List<TimeseriesPointDto>> {
         if(marketTokenId.isBlank()) {
             return Result.failure(IllegalArgumentException("MarketTokenId is blank"))
         }
 
         return safeApiCall {
-            clobApiClient.getPricesHistory(
-                marketTokenId = marketTokenId,
-                interval = interval,
-                fidelity = resolutionInMinutes,
-                startTs = startTimestamp,
-                endTs = endTimestamp
-            )
-        }.map { responseDto -> responseDto.history }
+            // Only the final page includes the latest observation and any settlement price.
+            val points = mutableListOf<TimeseriesPointDto>()
+            val seenCursors = mutableSetOf<String>()
+            var cursor: String? = null
+            while (true) {
+                val page = dataApiClient.getPricesHistory(marketTokenId, interval, bucketSeconds, cursor)
+                points += page.data
+                cursor = page.pagination.nextCursor ?: break
+                check(cursor.isNotBlank() && seenCursors.add(cursor)) { "Invalid price history cursor" }
+            }
+            points
+        }
     }
 
     override suspend fun getComments(

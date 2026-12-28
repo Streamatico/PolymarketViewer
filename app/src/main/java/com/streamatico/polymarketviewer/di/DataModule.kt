@@ -5,7 +5,6 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.streamatico.polymarketviewer.data.analytics.AnalyticsService
-import com.streamatico.polymarketviewer.data.network.PolymarketClobApiClient
 import com.streamatico.polymarketviewer.data.network.PolymarketDataApiClient
 import com.streamatico.polymarketviewer.data.network.PolymarketGammaApiClient
 import com.streamatico.polymarketviewer.data.network.PolymarketHttpClientNames
@@ -47,7 +46,6 @@ val dataModule = module {
 
     // API Clients
     single { PolymarketGammaApiClient(get(named(PolymarketHttpClientNames.GAMMA_CLIENT))) }
-    single { PolymarketClobApiClient(get(named(PolymarketHttpClientNames.CLOB_CLIENT))) }
     single { PolymarketDataApiClient(get(named(PolymarketHttpClientNames.DATA_CLIENT))) }
 
     // Repository Implementation

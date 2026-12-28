@@ -1,9 +1,9 @@
 package com.streamatico.polymarketviewer.data.model
 
-import com.streamatico.polymarketviewer.data.model.clob_api.PriceHistoryResponseDto
 import com.streamatico.polymarketviewer.data.model.clob_api.SeriesDto
-import com.streamatico.polymarketviewer.data.model.clob_api.TimeseriesPointDto
+import com.streamatico.polymarketviewer.data.model.data_api.DataApiPage
 import com.streamatico.polymarketviewer.data.model.data_api.LeaderBoardDto
+import com.streamatico.polymarketviewer.data.model.data_api.TimeseriesPointDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserActivityDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserClosedPositionDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserPositionDto
@@ -23,14 +23,12 @@ import com.streamatico.polymarketviewer.data.model.gamma_api.SearchResultOptimiz
 import com.streamatico.polymarketviewer.data.model.gamma_api.TagDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.UserAssociationDto
 import com.streamatico.polymarketviewer.data.model.gamma_api.UserProfileDto
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 
-@OptIn(ExperimentalSerializationApi::class)
 class PolymarketOptionalFieldsTest {
     // Reviewed application requirements, not the set of fields shown in an API example.
     // Exceptions to the server schema are explained in docs/polymarket-api-contract-audit.md.
@@ -56,8 +54,8 @@ class PolymarketOptionalFieldsTest {
         LeaderBoardDto.serializer() to setOf("rank", "proxyWallet", "userName", "verifiedBadge"),
         UserTotalPositionValueDto.serializer() to setOf("proxy_wallet"),
         UserTradedDto.serializer() to setOf("proxy_wallet"),
-        PriceHistoryResponseDto.serializer() to setOf("history"),
-        TimeseriesPointDto.serializer() to setOf("t", "p"),
+        DataApiPage.serializer(TimeseriesPointDto.serializer()) to setOf("data", "pagination"),
+        TimeseriesPointDto.serializer() to setOf("timestamp", "price"),
     )
 
     @TestFactory

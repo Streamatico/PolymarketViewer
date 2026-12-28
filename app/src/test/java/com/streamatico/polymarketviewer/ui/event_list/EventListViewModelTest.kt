@@ -4,9 +4,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import com.streamatico.polymarketviewer.core.events.DefaultUiEventBus
-import com.streamatico.polymarketviewer.data.model.clob_api.TimeseriesPointDto
-import com.streamatico.polymarketviewer.data.model.data_api.LeaderBoardDto
 import com.streamatico.polymarketviewer.data.model.data_api.DataApiPage
+import com.streamatico.polymarketviewer.data.model.data_api.LeaderBoardDto
+import com.streamatico.polymarketviewer.data.model.data_api.TimeseriesPointDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserActivityDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserClosedPositionDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserPositionDto
@@ -520,9 +520,7 @@ private class RecordingPolymarketRepository : PolymarketRepository {
     override suspend fun getMarketTimeseries(
         marketTokenId: String,
         interval: String,
-        resolutionInMinutes: Int?,
-        startTimestamp: Long?,
-        endTimestamp: Long?,
+        bucketSeconds: Long,
     ): Result<List<TimeseriesPointDto>> = unsupported()
 
     override suspend fun getComments(

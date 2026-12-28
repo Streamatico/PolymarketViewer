@@ -65,7 +65,7 @@ These requirements are stricter than parts of the upstream schemas. They are del
 | Activity | `timestamp`, `asset`, `title`, `eventSlug`, `outcome`, `type`, `size`, `price` | Matches the current UI/SDK assumptions; non-trade rows may contain empty strings, which already decode. Missing data remains an error. |
 | Leaderboard | `rank`, `proxyWallet`, `userName`, `verifiedBadge` | Identity/navigation/display. The public sample decoded, but documentation alone does not guarantee every key. |
 | Value / traded count | `user` | Identify the subject of the aggregate. Values are already optional. |
-| CLOB history | `history`; point `t`, `p` | Never manufacture chart timestamps/prices when data is absent or invalid. |
+| Price history (updated for 1.46) | `data`, `pagination` and point fields `timestamp`, `price` | [Data API v2](https://docs.polymarket.com/api-reference/markets/get-a-tokens-price-history) replaced the [retired CLOB endpoint](https://docs.polymarket.com/changelog/predictions). Never manufacture chart timestamps or prices when data is absent or invalid. |
 
 Also retained: strict parsing of UI-consumed timestamps, existing non-null booleans with defaults (an explicit JSON null still fails), and numeric price types. The API documents some dates as unformatted strings, so unexpected empty/invalid dates remain a separate compatibility risk. `outcomes` and `outcomePrices` can also become mismatched; this change does not redesign their presentation.
 

@@ -39,7 +39,6 @@ import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
 import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
 import com.patrykandpatrick.vico.compose.cartesian.layer.LineCartesianLayer
-import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLine
 import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
 import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
 import com.patrykandpatrick.vico.compose.cartesian.rememberVicoScrollState
@@ -53,7 +52,7 @@ import com.patrykandpatrick.vico.compose.common.rememberHorizontalLegend
 import com.streamatico.polymarketviewer.data.model.gamma_api.EventDto
 import com.streamatico.polymarketviewer.R
 import com.streamatico.polymarketviewer.ui.event_detail.ChartHistoryState
-import com.streamatico.polymarketviewer.ui.event_detail.LegendLabelKey
+import com.streamatico.polymarketviewer.ui.event_detail.ChartSeriesKey
 import com.streamatico.polymarketviewer.ui.event_detail.TimeRange
 import com.streamatico.polymarketviewer.ui.shared.UiFormatter
 import com.streamatico.polymarketviewer.ui.shared.uses24HourClock
@@ -61,6 +60,10 @@ import com.streamatico.polymarketviewer.ui.tooling.PreviewMocks
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Date
+import kotlin.time.Duration.Companion.days
+
+private val intradaySpanSeconds = 1.days.inWholeSeconds
+private val shortHistorySpanSeconds = 31.days.inWholeSeconds
 
 private val chartLineColors = listOf(
     Color(0xFF8966C5), // Purple
@@ -87,14 +90,18 @@ fun EventChartSection(
     val outcomes = event.matchOutcomes
 
     val context = LocalContext.current
-    val skeleton = when (selectedRange) {
-        TimeRange.H1, TimeRange.H6, TimeRange.D1 -> UiFormatter.timeSkeleton(uses24HourClock())
-        TimeRange.W1, TimeRange.M1 -> "MMMd"
-        TimeRange.ALL -> "yMMM"
-    }
-    val xAxisValueFormatter = remember(skeleton, LocalConfiguration.current.locales, ZoneId.systemDefault()) {
-        val formatter = UiFormatter.localDateFormatter(context, skeleton)
-        CartesianValueFormatter { _: CartesianMeasuringContext, value: Double, _ ->
+    val timeSkeleton = UiFormatter.timeSkeleton(uses24HourClock())
+    val xAxisValueFormatter = remember(timeSkeleton, LocalConfiguration.current.locales, ZoneId.systemDefault()) {
+        val time = UiFormatter.localDateFormatter(context, timeSkeleton)
+        val day = UiFormatter.localDateFormatter(context, "MMMd")
+        val month = UiFormatter.localDateFormatter(context, "yMMM")
+        CartesianValueFormatter { chart, value, _ ->
+            val span = chart.ranges.maxX - chart.ranges.minX
+            val formatter = when {
+                span <= intradaySpanSeconds -> time
+                span <= shortHistorySpanSeconds -> day
+                else -> month
+            }
             formatter.format(Date.from(Instant.ofEpochSecond(value.toLong())))
         }
     }
@@ -163,12 +170,20 @@ fun EventChartSection(
             ChartHistoryState.Ready -> Unit
         }
 
-        val lines = chartLineColors.map { color ->
-            LineCartesianLayer.rememberLine(LineCartesianLayer.LineFill.single(Fill(color)))
-        }
         val lineLayer = rememberLineCartesianLayer(
-            remember(lines) {
-                LineCartesianLayer.LineProvider { key, index, _ -> lines[(key as? Int ?: index) % lines.size] }
+            remember {
+                val lines = chartLineColors.map { LineCartesianLayer.Line(LineCartesianLayer.LineFill.single(Fill(it))) }
+                val dots = chartLineColors.map { color ->
+                    val point = LineCartesianLayer.Point(ShapeComponent(Fill(color), CircleShape), size = 8.dp)
+                    LineCartesianLayer.Line(
+                        fill = LineCartesianLayer.LineFill.single(Fill(color)),
+                        pointProvider = LineCartesianLayer.PointProvider.single(point),
+                    )
+                }
+                LineCartesianLayer.LineProvider { key, index, extras ->
+                    val styles = if (extras[ChartSeriesKey][index].isSinglePoint) dots else lines
+                    styles[(key as? Int ?: index) % styles.size]
+                }
             },
             rangeProvider = EventChartRangeProvider
         )
@@ -214,7 +229,7 @@ private fun rememberEventChartLegend(): Legend<CartesianMeasuringContext, Cartes
 
     return rememberHorizontalLegend(
         items = { extraStore ->
-            extraStore[LegendLabelKey]
+            extraStore[ChartSeriesKey]
                 .forEach { orderedLabel ->
                     add(
                         LegendItem(

@@ -38,8 +38,8 @@ Run commands from the repository root. Choose checks that cover the change:
 
 - ViewModels access Polymarket through `domain/repository/PolymarketRepository.kt`. `data/repository/PolymarketRepositoryImpl.kt` maps domain enums to wire parameters and wraps API results through `safeApiCall`.
 - For a new app-facing Polymarket API call, update the client in `data/network/`, the repository interface, and its implementation together.
-- `di/NetworkModule.kt` configures three Polymarket Ktor clients: Gamma (`https://gamma-api.polymarket.com/`) for events, markets, comments, and search; CLOB (`https://clob.polymarket.com/`) for price history; Data (`https://data-api.polymarket.com/`) for positions, leaderboard, and activity.
-- All three share `data/network/PolymarketDnsResolver.kt`, which follows the user's DNS/DoH preferences. Preserve this wiring when changing networking.
+- `di/NetworkModule.kt` configures two Polymarket Ktor clients. Gamma (`https://gamma-api.polymarket.com/`) serves events, markets, comments, and search. Data (`https://data-api.polymarket.com/`) serves price history, positions, leaderboard, and activity.
+- Both share `data/network/PolymarketDnsResolver.kt`, which follows the user's DNS/DoH preferences. Preserve this wiring when changing networking.
 - Analytics uses a separate client without request logging or caching. Keep it separate from the Polymarket clients.
 - Tags and profile calls in `data/network/PolymarketGammaApiClient.kt` intentionally use absolute `polymarket.com` URLs. Preserve them unless the API contract changes.
 - Return request failures through `Result` and use `Throwable.toUiError` for errors shown to the user. Propagate coroutine cancellation before logging a failure or updating the UI with an error.

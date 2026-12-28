@@ -30,6 +30,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 
 
 class EventDetailViewModel(
@@ -173,7 +176,7 @@ class EventDetailViewModel(
     // --- Chart Loading --- //
     private fun loadChartData(timeRange: TimeRange) {
         val currentEvent = (uiState.value as? EventDetailUiState.Success)?.event ?: return
-        val history = ChartHistory(currentEvent.chartTokens())
+        val history = ChartHistory(currentEvent.chartTokens(), timeRange.bucketSecondsFor(currentEvent))
         chartHistory = history
         _chartState.value = ChartHistoryState.Loading
         chartJob?.cancel()
@@ -193,7 +196,7 @@ class EventDetailViewModel(
                 polymarketRepository.getMarketTimeseries(
                     marketTokenId = token.id,
                     interval = timeRange.apiInterval,
-                    resolutionInMinutes = timeRange.apiResolutionMins,
+                    bucketSeconds = history.bucketSeconds,
                 ).onFailure { if (it !is CancellationException) Log.e(TAG, "Failed to load history for ${token.label}", it) }
             }
             val series = history.series
@@ -204,16 +207,18 @@ class EventDetailViewModel(
             try {
                 chartModelProducer.runTransaction {
                     lineModel {
-                        series.forEach { (token, points) ->
+                        series.forEach { (token, percentages) ->
                             series(
-                                x = points.map { roundEpochToTimeRange(it.timestamp, timeRange) },
-                                y = points.map { it.close * 100 },
+                                x = percentages.keys,
+                                y = percentages.values,
                                 key = token.order,
                             )
                         }
                     }
                     extras { store ->
-                        store[LegendLabelKey] = series.map { (token, _) -> OrderedChartLabel(token.order, token.label) }
+                        store[ChartSeriesKey] = series.map { (token, percentages) ->
+                            ChartSeriesInfo(token.order, token.label, isSinglePoint = percentages.size == 1)
+                        }
                     }
                 }
                 _chartState.value = state
@@ -352,23 +357,15 @@ sealed interface EventDetailUiState {
     data class Error(val error: UiError) : EventDetailUiState
 }
 
-enum class TimeRange(val apiInterval: String, val apiResolutionMins: Int) {
-    H1("1h", 5),
-    H6("6h", 10),
-    D1("1d", 15),
-    W1("1w", 60),
-    M1("1m", 60*4),
-    ALL("max", 60*12)
-}
+enum class TimeRange(val apiInterval: String, bucket: Duration) {
+    H1("1h", 5.minutes),
+    H6("6h", 10.minutes),
+    D1("1d", 15.minutes),
+    W1("1w", 1.hours),
+    M1("1m", 4.hours),
+    ALL("max", 12.hours);
 
-private fun roundEpochToTimeRange(epochSeconds: Long, timeRange: TimeRange): Long {
-    return roundEpochToMinutes(epochSeconds, timeRange.apiResolutionMins)
-}
-
-private fun roundEpochToMinutes(epochSeconds: Long, minutes: Int): Long {
-    val interval = minutes * 60L
-    val half = interval / 2
-    return ((epochSeconds + half) / interval) * interval
+    val bucketSeconds = bucket.inWholeSeconds
 }
 
 
@@ -399,8 +396,8 @@ internal fun EventDto.chartTokens(): List<ChartToken> {
     }
 }
 
-internal val LegendLabelKey = ExtraStore.Key<List<OrderedChartLabel>>()
-internal data class OrderedChartLabel(val order: Int, val label: String)
+internal val ChartSeriesKey = ExtraStore.Key<List<ChartSeriesInfo>>()
+internal data class ChartSeriesInfo(val order: Int, val label: String, val isSinglePoint: Boolean)
 
 // --- Data class for Hierarchical Comments --- //
 data class HierarchicalComment(

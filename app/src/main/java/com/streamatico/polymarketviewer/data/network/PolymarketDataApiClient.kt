@@ -5,6 +5,7 @@ import com.streamatico.polymarketviewer.data.model.data_api.DataApiPage
 import com.streamatico.polymarketviewer.data.model.data_api.DataApiResponse
 import com.streamatico.polymarketviewer.data.model.data_api.InvalidPageCursorException
 import com.streamatico.polymarketviewer.data.model.data_api.LeaderBoardDto
+import com.streamatico.polymarketviewer.data.model.data_api.TimeseriesPointDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserActivityDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserClosedPositionDto
 import com.streamatico.polymarketviewer.data.model.data_api.UserPositionDto
@@ -23,6 +24,20 @@ import kotlinx.serialization.SerializationException
 class PolymarketDataApiClient(
     private val client: HttpClient,
 ) {
+    suspend fun getPricesHistory(
+        tokenId: String,
+        interval: String,
+        bucketSeconds: Long,
+        cursor: String?,
+    ): DataApiPage<TimeseriesPointDto> =
+        client.get("v2/prices-history") {
+            expectSuccess = true
+            parameter("token_id", tokenId)
+            parameter("interval", interval)
+            parameter("bucket_seconds", bucketSeconds)
+            parameter("cursor", cursor)
+        }.body()
+
     suspend fun getPositions(address: String, limit: Int, cursor: String?): DataApiPage<UserPositionDto> =
         page("v2/positions", address, limit, cursor, status = "OPEN")
 

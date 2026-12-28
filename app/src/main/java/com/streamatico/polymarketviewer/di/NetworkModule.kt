@@ -23,7 +23,6 @@ import org.koin.dsl.module
 import java.io.File
 
 private const val BASE_GAMMA_URL = "https://gamma-api.polymarket.com/"
-private const val BASE_CLOB_URL = "https://clob.polymarket.com/"
 private const val BASE_DATA_URL = "https://data-api.polymarket.com/"
 private const val POLYMARKET_DNS_QUALIFIER = "PolymarketDns"
 private const val HTTP_CACHE_DIRECTORY_NAME = "http_cache"
@@ -63,14 +62,6 @@ val networkModule = module {
     single(named(PolymarketHttpClientNames.GAMMA_CLIENT)) {
         createHttpClient(
             baseUrl = BASE_GAMMA_URL,
-            diskCache = get(),
-            dns = get(named(POLYMARKET_DNS_QUALIFIER))
-        )
-    }
-
-    single(named(PolymarketHttpClientNames.CLOB_CLIENT)) {
-        createHttpClient(
-            baseUrl = BASE_CLOB_URL,
             diskCache = get(),
             dns = get(named(POLYMARKET_DNS_QUALIFIER))
         )
